@@ -1,0 +1,61 @@
+"""Real inference is opt-in. Only the worker receives provider credentials."""
+
+import os
+
+from livekit import agents
+
+STT_MODEL = "saaras:v3"
+LLM_MODEL = "gemini-3.8-flash"
+TTS_MODEL = "bulbul:v4-flash"
+SPEAKER = "ishita_enhi_customer"
+LIVE_SECONDS = 45
+MAX_REPLIES = 2
+MAX_CHARS = 180
+
+
+def live_models():
+    from livekit.plugins import google, sarvam
+
+    sarvam_key = os.environ["SARVAM_API_KEY"]
+    return {
+        "stt": sarvam.STT(
+            api_key=sarvam_key,
+            model=STT_MODEL,
+            language="hi-IN",
+            mode="codemix",
+        ),
+        "llm": google.LLM(
+            api_key=os.environ["GEMINI_API_KEY"],
+            model=LLM_MODEL,
+            max_output_tokens=192,
+            thinking_config={"thinking_level": "MINIMAL"},
+        ),
+        "tts": sarvam.TTS(
+            api_key=sarvam_key,
+            model=TTS_MODEL,
+            speaker=SPEAKER,
+            target_language_code="hi-IN",
+            speech_sample_rate=24000,
+            max_chunk_length=MAX_CHARS,
+            min_buffer_size=30,
+        ),
+    }
+
+
+def session_options():
+    # Avoid speculative requests and repeated charges for a failing connection.
+    options = agents.APIConnectOptions(max_retry=0, timeout=10)
+    return {
+        "turn_handling": {
+            "turn_detection": "vad",
+            "endpointing": {"mode": "fixed", "min_delay": 0.5, "max_delay": 3.0},
+            "preemptive_generation": {"enabled": False},
+            "interruption": {"mode": "vad"},
+        },
+        "conn_options": agents.SessionConnectOptions(
+            stt_conn_options=options,
+            llm_conn_options=options,
+            tts_conn_options=options,
+            max_unrecoverable_errors=1,
+        ),
+    }

@@ -2,6 +2,7 @@
 
 import os
 from datetime import timedelta
+from threading import Lock
 from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException, Response
@@ -15,9 +16,16 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 
+# One ticket per live launcher process, even on simultaneous browser clicks.
+live_ticket = Lock()
+
+
 @app.get("/api/status")
 def status():
-    return {"mode": os.environ.get("AIRA_MODE", "local")}
+    return {
+        "mode": os.environ.get("AIRA_MODE", "local"),
+        "pipeline": os.environ.get("AIRA_PIPELINE", "check"),
+    }
 
 
 @app.post("/api/token")
@@ -25,6 +33,10 @@ def issue_token(response: Response, x_aira_call: str = Header(default="")):
     # This custom header forces a CORS preflight from other origins. No CORS enabled.
     if x_aira_call != "start":
         raise HTTPException(403, "Start a call from the Aira app.")
+    if os.getenv("AIRA_PIPELINE") == "live" and not live_ticket.acquire(blocking=False):
+        raise HTTPException(
+            429, "Live call limit reached. Restart to explicitly allow another."
+        )
     room = f"aira-{uuid4().hex}"
     grants = api.VideoGrants(
         room_join=True,

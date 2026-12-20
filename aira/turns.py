@@ -80,6 +80,8 @@ def endpoint_delay(text):
 class TurnPolicy:
     def __init__(self, session):
         self.session = session
+        self.overlap = False
+        session.on("user_state_changed", self.speech_started)
         self.delay = NORMAL_DELAY
         self.pending = ""
         session.on("conversation_item_added", self.committed)
@@ -97,3 +99,45 @@ class TurnPolicy:
     def final(self, text):
         self.pending = f"{self.pending} {text}".strip()
         self.set_delay(endpoint_delay(self.pending))
+
+    def speech_started(self, event):
+        # Recognition may finish after playout. Classify by onset, not arrival.
+        if event.new_state == "speaking":
+            self.overlap = self.session.agent_state == "speaking"
+
+    def accept(self, text, *, final):
+        normalized = " ".join(words(text))
+        if not normalized or normalized in NOISE:
+            return False
+        if self.overlap and normalized in ACKNOWLEDGEMENTS:
+            return False
+        if final:
+            self.final(text)
+        return True
+
+
+ACKNOWLEDGEMENTS = {
+    "haan",
+    "han",
+    "haan ji",
+    "han ji",
+    "haanji",
+    "जी",
+    "हाँ",
+    "हां",
+    "हाँ जी",
+    "हां जी",
+    "हांजी",
+    "जी हाँ",
+    "जी हां",
+    "ji",
+    "hmm",
+    "mhm",
+    "uh huh",
+    "okay",
+    "ok",
+    "अच्छा",
+    "अच्छा जी",
+    "yes",
+}
+NOISE = {"noise", "background noise", "breathing", "breath", "silence", "साँस", "शोर"}

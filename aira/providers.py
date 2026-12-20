@@ -65,7 +65,12 @@ def session_options():
                 "max_delay": 3.0,
             },
             "preemptive_generation": {"enabled": False},
-            "interruption": {"mode": "vad"},
+            "interruption": {
+                "mode": "vad",
+                "min_duration": 0.75,
+                "resume_false_interruption": True,
+                "false_interruption_timeout": 0.65,
+            },
         },
         "conn_options": agents.SessionConnectOptions(
             stt_conn_options=options,

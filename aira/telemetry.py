@@ -4,6 +4,7 @@ import asyncio
 import json
 
 from livekit.agents import metrics
+from livekit.agents.voice import io
 
 # Sarvam pay-as-you-go, 20 Dec 2026. Excludes credits, taxes, LLM and transport.
 STT_PER_MIN = 0.49
@@ -46,6 +47,20 @@ def timing(item):
         for key, name in allowed.items()
         if item.metrics.get(key) is not None
     }
+
+
+class SyncedCaptions(io.TextOutput):
+    """Receive the synchronizer's played words instead of raw model output."""
+
+    def __init__(self, events):
+        super().__init__(label="captions", next_in_chain=None)
+        self.events = events
+
+    async def capture_text(self, text):
+        self.events.emit("caption", text=str(text))
+
+    def flush(self):
+        pass
 
 
 class CallEvents:

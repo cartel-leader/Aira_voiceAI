@@ -67,6 +67,8 @@ class Receptionist(agents.Agent):
         super().__init__(instructions=INSTRUCTIONS)
         self.emit = emit
         self.turn = 0
+        self.epoch = 0
+        self.invalid = False
         self.generating = False
         self.first_audio = False
         self.input_seconds = 0.0
@@ -77,6 +79,8 @@ class Receptionist(agents.Agent):
             self.emit("limit")
             raise agents.StopResponse()
         self.turn += 1
+        self.invalid = False
+        self.epoch += 1
         self.first_audio = False
 
     async def stt_node(self, audio, model_settings):
@@ -90,14 +94,36 @@ class Receptionist(agents.Agent):
         async for event in agents.Agent.default.stt_node(
             self, measured(), model_settings
         ):
-            if (
-                event.type == stt.SpeechEventType.FINAL_TRANSCRIPT
-                and event.alternatives
-            ):
-                policy.final(event.alternatives[0].text)
+            final = event.type == stt.SpeechEventType.FINAL_TRANSCRIPT
+            if final or event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT:
+                if not event.alternatives:
+                    continue
+                text = event.alternatives[0].text
+                if not policy.accept(text, final=final):
+                    continue
+                speech = self.session.current_speech
+                if (
+                    final
+                    and speech
+                    and speech.allow_interruptions
+                    and not speech.interrupted
+                    and not speech.done()
+                ):
+                    # LiveKit cancels the producer tasks and trims spoken history.
+                    # Invalidate local work before callbacks can publish late data.
+                    self.invalidate()
+                    self.session.interrupt()
             yield event
 
+    def invalidate(self):
+        self.invalid = True
+        self.epoch += 1
+        self.generating = False
+
     async def llm_node(self, chat_ctx, tools, model_settings):
+        if self.invalid:
+            return
+        epoch = self.epoch
         started = perf_counter()
         self.generating = True
 
@@ -108,6 +134,8 @@ class Receptionist(agents.Agent):
             )
             async with aclosing(stream):
                 async for chunk in stream:
+                    if epoch != self.epoch:
+                        return
                     if (
                         isinstance(chunk, llm.ChatChunk)
                         and chunk.delta
@@ -124,31 +152,34 @@ class Receptionist(agents.Agent):
             sent = False
             async with aclosing(deltas()) as parts:
                 async for phrase in phrases(parts):
+                    if epoch != self.epoch:
+                        return
                     yield (" " if sent else "") + phrase
                     yield agents.FlushSentinel()
                     sent = True
-            if not sent:
+            if not sent and epoch == self.epoch:
                 self.emit("error", stage="model")
         except TimeoutError:
-            self.emit("timeout", stage="model")
+            if epoch == self.epoch:
+                self.emit("timeout", stage="model")
         finally:
-            self.generating = False
-
-    async def transcription_node(self, text, model_settings):
-        # LiveKit forwards each segment as it reaches playout.
-        async for delta in text:
-            self.emit("caption", text=str(delta))
-            yield delta
+            if epoch == self.epoch:
+                self.generating = False
 
     async def speak(self, text, model_settings):
         async for frame in agents.Agent.default.tts_node(self, text, model_settings):
             yield frame
 
     async def tts_node(self, text, model_settings):
+        if self.invalid:
+            return
+        epoch = self.epoch
         started = perf_counter()
 
         async def counted():
             async for part in text:
+                if epoch != self.epoch:
+                    return
                 self.characters += len(part)
                 yield part
 
@@ -160,7 +191,10 @@ class Receptionist(agents.Agent):
                 except StopAsyncIteration:
                     break
                 except TimeoutError:
-                    self.emit("timeout", stage="synthesis")
+                    if epoch == self.epoch:
+                        self.emit("timeout", stage="synthesis")
+                    return
+                if epoch != self.epoch:
                     return
                 if not self.first_audio:
                     self.first_audio = True

@@ -78,3 +78,33 @@ def test_segmented_pin_resets_after_commit():
     policy.final("pin 4")
     policy.committed(SimpleNamespace(item=SimpleNamespace(type="message", role="user")))
     assert policy.pending == "" and updates[-1] == NORMAL_DELAY
+
+
+@pytest.mark.parametrize("text", ["haan ji!", "हाँ जी", "Haan", "जी", "okay", "yes"])
+def test_ack_depends_on_when_speech_started(text):
+    session = SimpleNamespace(on=lambda *a: None, agent_state="speaking")
+    policy = TurnPolicy(session)
+    onset = SimpleNamespace(new_state="speaking")
+    policy.speech_started(onset)
+    session.agent_state = "listening"
+    assert not policy.accept(text, final=True)
+    assert policy.pending == ""
+    policy.speech_started(onset)
+    assert policy.accept(text, final=True)
+
+
+@pytest.mark.parametrize(
+    "text", ["Ruko", "हाँ जी, रुको!", "nahi", "stop", "change to CBC"]
+)
+def test_corrections_are_not_backchannels(text):
+    policy = TurnPolicy(SimpleNamespace(on=lambda *a: None, agent_state="speaking"))
+    policy.speech_started(SimpleNamespace(new_state="speaking"))
+    assert policy.accept(text, final=True)
+
+
+@pytest.mark.parametrize(
+    "text", ["[noise]", "(breathing)", "...", "", "[background noise]"]
+)
+def test_no_model_turn_for_non_speech(text):
+    policy = TurnPolicy(SimpleNamespace(on=lambda *a: None))
+    assert not policy.accept(text, final=True)

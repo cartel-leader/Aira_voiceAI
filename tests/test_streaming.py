@@ -92,3 +92,48 @@ def test_turn_limit_blocks_another_model_request():
         assert events == ["limit"]
 
     asyncio.run(run())
+
+
+def test_stale_work_cannot_reach_the_next_turn(monkeypatch):
+    from aira.streaming import Receptionist
+
+    async def run():
+        notices = []
+        agent = Receptionist(lambda kind, **kwargs: notices.append(kind))
+        gate = asyncio.Event()
+        started = asyncio.Event()
+        closed = []
+
+        async def delayed_model(*args):
+            try:
+                started.set()
+                await gate.wait()
+                yield llm.ChatChunk(
+                    id="old", delta=llm.ChoiceDelta(role="assistant", content="Old. ")
+                )
+            finally:
+                closed.append("model")
+
+        async def delayed_audio(*args):
+            try:
+                await gate.wait()
+                yield b"old"
+            finally:
+                closed.append("audio")
+
+        monkeypatch.setattr(agents.Agent.default, "llm_node", delayed_model)
+        monkeypatch.setattr(agent, "speak", delayed_audio)
+        await agent.on_user_turn_completed(None, None)
+        model = asyncio.create_task(anext(agent.llm_node(None, [], None), None))
+        audio = asyncio.create_task(anext(agent.tts_node(parts("old"), None), None))
+        await started.wait()
+        agent.invalidate()
+        assert await anext(agent.tts_node(parts("stale"), None), None) is None
+        await agent.on_user_turn_completed(None, None)
+        gate.set()
+        assert await asyncio.gather(model, audio) == [None, None]
+        assert sorted(closed) == ["audio", "model"]
+        assert notices == []
+        assert not (asyncio.all_tasks() - {asyncio.current_task()})
+
+    asyncio.run(run())

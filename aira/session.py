@@ -8,7 +8,7 @@ from livekit.plugins import silero
 
 from aira.providers import LIVE_SECONDS, MAX_REPLIES, live_models, session_options
 from aira.streaming import Receptionist
-from aira.telemetry import CallEvents, usage_snapshot
+from aira.telemetry import CallEvents, SyncedCaptions, usage_snapshot
 
 
 async def converse(ctx, live):
@@ -26,6 +26,8 @@ async def converse(ctx, live):
     session = agents.AgentSession(
         **models,
         vad=vad,
+        # Protect the onset from echo without masking the first three seconds.
+        aec_warmup_duration=0.2,
         transcription_timeout=8.0,
         tts_text_transforms=[],
         **session_options(),
@@ -51,7 +53,10 @@ async def converse(ctx, live):
                 record=False,
                 session_host=False,
                 room_options=agents.room_io.RoomOptions(
-                    text_input=False, text_output=False
+                    text_input=False,
+                    text_output=agents.room_io.TextOutputOptions(
+                        sync_transcription=True, next_in_chain=SyncedCaptions(events)
+                    ),
                 ),
             )
             events.emit("ready")
@@ -69,6 +74,7 @@ async def converse(ctx, live):
         raise
     finally:
         try:
+            agent.invalidate()
             session.shutdown(drain=False)
             with suppress(TimeoutError):
                 await asyncio.wait_for(events.events.join(), timeout=1)

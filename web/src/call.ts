@@ -95,7 +95,7 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
   void room.startAudio().catch(() => {})
   async function connect() {
     try {
-      mic = await createLocalAudioTrack()
+      mic = await createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true })
       if (stopped) return mic.stop()
       update({ mic: true, phase: 'connecting' })
       const response = await fetch('/api/token', {

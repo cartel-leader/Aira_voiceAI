@@ -39,6 +39,8 @@ def test_live_plugin_configuration_without_network(monkeypatch):
 
     async def check():
         models = live_models()
+        # AgentSession eagerly calls the Google models endpoint on construction.
+        monkeypatch.setattr(models["llm"], "prewarm", lambda **kwargs: None)
         try:
             assert models["stt"].capabilities.streaming
             assert models["tts"].capabilities.streaming

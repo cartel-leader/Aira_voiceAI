@@ -49,6 +49,7 @@ async def converse(ctx, live):
                 agent=agent,
                 room=ctx.room,
                 record=False,
+                session_host=False,
                 room_options=agents.room_io.RoomOptions(
                     text_input=False, text_output=False
                 ),

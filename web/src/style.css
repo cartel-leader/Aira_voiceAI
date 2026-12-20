@@ -1,0 +1,85 @@
+:root {
+  font-family: 'Manrope Variable', sans-serif;
+  color: #132f40;
+  background: #f9fbfc;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box }
+#root {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: radial-gradient(ellipse at 38% 32%,#dff9f780, transparent 45%),
+    radial-gradient(ellipse at 65% 35%,#e7ecff88, transparent 44%);
+}
+header, .row, .tools, .brand, button, .privacy, .controls, footer, .badge, h3 {
+  display: flex; align-items: center;
+}
+header, .row { justify-content: space-between; width: 100% }
+header { padding: 24px clamp(22px,5vw,78px) }
+.brand { gap: 9px; font-size: 28px; font-weight: 820; letter-spacing: -1.4px }
+.brand svg, h3 svg { color: #008883 }
+.tools { gap: 16px }
+.badge {
+  border: 1px solid #d9e9e8; border-radius: 32px; gap: 9px; color: #295657;
+  background: #ffffffa8; padding: 8px 14px; font-size: 13px; font-weight: 680;
+}
+i { border-radius: 50%; width: 7px; height: 7px; background: #0ba687; box-shadow: 0 0 0 3px #dff7f2 }
+button { background: transparent; border: 0; color: #465f71; cursor: pointer; font: inherit; gap: 9px; justify-content: center; transition: background .2s, transform .2s }
+button:hover { background: #e6f1f3 }
+button:active { transform: scale(.97) }
+button:focus-visible { outline: 3px solid #2e78ca; outline-offset: 4px }
+.icon { border-radius: 50%; padding: 9px }
+.icon svg { width: 21px; height: 21px }
+main { margin: auto; text-align: center; width: 100%; padding: 0 16px 32px }
+.orb {
+  position: relative; width: min(36svh, 78vw, 345px); aspect-ratio: 1; margin: 0 auto 14px;
+}
+.orb::before {
+  content: ''; position: absolute; inset: 12%; border-radius: 50%;
+  background: linear-gradient(140deg,#55eaca8c,#8fd8fa99 54%,#a49aff99); filter: blur(32px);
+}
+canvas { position: relative; width: 100%; height: 100% }
+.eyebrow { font-size: 12px; font-weight: 800; color: #067b79; text-transform: uppercase; letter-spacing: 2.3px }
+h1 { font-size: clamp(36px, 6svh, 56px); font-weight: 750; margin: 8px 0 10px; line-height: 1.16; letter-spacing: -.055em }
+p { color: #52697b; line-height: 1.6; font-size: 16px }
+.intro { margin: 0 auto; max-width: 460px }
+.controls { gap: 8px; justify-content: center; margin: 32px 0 19px }
+.primary {
+  border-radius: 50px; gap: 12px; padding: 17px 40px; min-width: 198px;
+  background: #007e79; color: white; font-size: 17px; font-weight: 720;
+  box-shadow: 0 6px 18px #007e7930, inset 0 1px 0 #ffffff45;
+}
+.primary:hover { background: #006964 }
+.primary svg { width: 20px; height: 20px }
+.primary:disabled { opacity: .6; cursor: default }
+.end { background: #c7404f; box-shadow: 0 6px 18px #a3384e24 }
+.end:hover { background: #b02c40 }
+.controls:has(button + button) button { min-width: 0; padding: 16px 20px }
+.privacy { justify-content: center; gap: 6px; font-size: 13px; font-weight: 570; color: #566b7d }
+.privacy svg { width: 16px; height: 16px }
+b { background: #9dadb9; width: 3px; height: 3px; border-radius: 50%; margin: 0 6px }
+footer { gap: 8px; padding: 0 0 max(22px,4svh) }
+footer button { border-radius: 30px; padding: 11px 16px; font-size: 14px; font-weight: 670 }
+footer span { height: 16px; width: 1px; background: #d7e2e7 }
+footer svg, h3 svg { width: 18px; height: 18px }
+dialog { width: min(420px, 92vw); color: inherit; border-radius: 26px; padding: 0; border: 0; box-shadow: 0 12px 80px #0a243824 }
+dialog::backdrop { background: #132f4033; backdrop-filter: blur(5px) }
+article { padding: 24px 28px 30px }
+h2 { font-size: 22px; letter-spacing: -.7px; margin: 0 }
+h3 { gap: 7px; font-size: 15px; margin-top: 22px }
+article p:last-child { margin-bottom: 0 }
+small { color: #577184; line-height: 1.6 }
+@media(max-height: 680px) {
+  header { padding-block: 12px }
+  .orb { width: min(29svh,210px); margin-bottom: 6px }
+  .controls { margin: 18px 0 14px }
+  main { padding-bottom: 14px }
+  footer { padding-bottom: 10px }
+}
+@media(max-width: 480px) {
+  .tools { gap: 6px }
+  .intro { max-width: 290px }
+  .orb { width: min(68vw,32svh) }
+}

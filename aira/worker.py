@@ -1,6 +1,7 @@
-"""One synthetic greeting per call. No recognition, recording or inference."""
+"""Browser voice checks and opt-in conversations."""
 
 import asyncio
+import os
 
 from livekit import agents, rtc
 
@@ -53,12 +54,37 @@ async def greet(ctx: agents.JobContext):
             await source.aclose()
 
 
-@server.rtc_session(agent_name=AGENT_NAME)
+live_used = False
+
+
+async def admit(request: agents.JobRequest):
+    # Runs in the parent server before job dispatch. A replayed room token
+    # must not start another provider session.
+    global live_used
+    if os.getenv("AIRA_PIPELINE") == "live":
+        if live_used:
+            await request.reject()
+            return
+        live_used = True
+    await request.accept()
+
+
+@server.rtc_session(agent_name=AGENT_NAME, on_request=admit)
 async def first_call(ctx: agents.JobContext):
     left = asyncio.Event()
     ctx.room.on("participant_disconnected", lambda *_: left.set())
     ctx.room.on("disconnected", lambda *_: left.set())
     await ctx.connect(auto_subscribe=agents.AutoSubscribe.AUDIO_ONLY)
+    pipeline = os.getenv("AIRA_PIPELINE", "check")
+    if pipeline != "check":
+        from aira.session import converse
+
+        try:
+            await converse(ctx, live=pipeline == "live")
+        finally:
+            await ctx.room.disconnect()
+            ctx.shutdown()
+        return
     speech = asyncio.create_task(greet(ctx))
     departure = asyncio.create_task(left.wait())
     try:

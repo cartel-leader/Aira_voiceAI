@@ -133,6 +133,8 @@ class Receptionist(agents.Agent):
             yield frame
 
     async def tts_node(self, text, model_settings):
+        started = perf_counter()
+
         async def counted():
             async for part in text:
                 self.characters += len(part)
@@ -150,5 +152,9 @@ class Receptionist(agents.Agent):
                     return
                 if not self.first_audio:
                     self.first_audio = True
-                    self.emit("audio", overlap=self.generating)
+                    self.emit(
+                        "audio",
+                        overlap=self.generating,
+                        ms=round(1000 * (perf_counter() - started)),
+                    )
                 yield frame

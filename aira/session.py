@@ -1,0 +1,81 @@
+"""One LiveKit Agents session owns microphone input, turn detection and playout."""
+
+import asyncio
+from contextlib import suppress
+
+from livekit import agents
+from livekit.plugins import silero
+
+from aira.providers import LIVE_SECONDS, MAX_REPLIES, live_models, session_options
+from aira.streaming import Receptionist
+from aira.telemetry import CallEvents, usage_snapshot
+
+
+async def converse(ctx, live):
+    events = CallEvents(ctx.room)
+    if live:
+        models = live_models()
+        agent = Receptionist(events.emit)
+    else:
+        from aira.rehearsal import FixtureLLM, FixtureSTT, RehearsalAgent
+
+        models = {"stt": FixtureSTT(), "llm": FixtureLLM()}
+        agent = RehearsalAgent(events.emit)
+
+    vad = silero.VAD.load()
+    session = agents.AgentSession(
+        **models,
+        vad=vad,
+        transcription_timeout=8.0,
+        tts_text_transforms=[],
+        **session_options(),
+    )
+    events.bind(session)
+
+    def meter():
+        events.emit("usage", **usage_snapshot(session.usage, agent, live))
+
+    @session.on("conversation_item_added")
+    def update(ev):
+        if ev.item.type == "message" and ev.item.role == "assistant":
+            meter()
+            if agent.turn >= MAX_REPLIES:
+                events.emit("limit")
+
+    sender = asyncio.create_task(events.publish())
+    try:
+        async with asyncio.timeout(LIVE_SECONDS if live else 75):
+            await session.start(
+                agent=agent,
+                room=ctx.room,
+                record=False,
+                room_options=agents.room_io.RoomOptions(
+                    text_input=False, text_output=False
+                ),
+            )
+            events.emit("ready")
+            while not events.finished.is_set():
+                if sender.done():
+                    await sender
+                    break
+                meter()
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(events.finished.wait(), timeout=1)
+    except TimeoutError:
+        events.emit("limit")
+    except Exception:
+        events.emit("error")
+        raise
+    finally:
+        try:
+            session.shutdown(drain=False)
+            with suppress(TimeoutError):
+                await asyncio.wait_for(events.events.join(), timeout=1)
+            await session.aclose()
+        finally:
+            sender.cancel()
+            await asyncio.gather(
+                sender,
+                *[m.aclose() for m in models.values()],
+                return_exceptions=True,
+            )

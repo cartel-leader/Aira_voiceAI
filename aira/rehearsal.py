@@ -55,6 +55,6 @@ class FixtureLLM(llm.LLM):
 
 class RehearsalAgent(Receptionist):
     async def speak(self, text, model_settings):
-        async for phrase in text:
-            for frame in frames(LINES[phrase.strip()]):
-                yield frame
+        phrase = "".join([part async for part in text]).strip()
+        for frame in frames(LINES[phrase]):
+            yield frame

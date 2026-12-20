@@ -4,6 +4,8 @@ import os
 
 from livekit import agents
 
+from aira.turns import NORMAL_DELAY
+
 STT_MODEL = "saaras:v3"
 GEMINI_MODEL = "gemini-3.8-flash"
 TTS_MODEL = "bulbul:v4-flash"
@@ -57,7 +59,11 @@ def session_options():
     return {
         "turn_handling": {
             "turn_detection": "vad",
-            "endpointing": {"mode": "fixed", "min_delay": 0.5, "max_delay": 3.0},
+            "endpointing": {
+                "mode": "fixed",
+                "min_delay": NORMAL_DELAY,
+                "max_delay": 3.0,
+            },
             "preemptive_generation": {"enabled": False},
             "interruption": {"mode": "vad"},
         },

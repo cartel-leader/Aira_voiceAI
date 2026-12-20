@@ -1,0 +1,99 @@
+"""Per-call turn decisions. LiveKit owns the timers and media buffers."""
+
+import re
+import unicodedata
+
+NORMAL_DELAY = 0.5
+DIGIT_DELAY = 1.4
+DIGITS = {
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "oh",
+    "shunya",
+    "ek",
+    "do",
+    "teen",
+    "chaar",
+    "char",
+    "paanch",
+    "panch",
+    "chhe",
+    "che",
+    "saat",
+    "aath",
+    "nau",
+    "शून्य",
+    "जीरो",
+    "एक",
+    "दो",
+    "तीन",
+    "चार",
+    "पाँच",
+    "पांच",
+    "छह",
+    "सात",
+    "आठ",
+    "नौ",
+}
+PIN = re.compile(r"(?:^|\s)(?:pin|पिन|postal)\s*(?:code|कोड)?(?:\s|$)")
+
+
+def words(text):
+    return "".join(
+        " " if unicodedata.category(ch).startswith("P") else ch
+        for ch in text.casefold()
+    ).split()
+
+
+def endpoint_delay(text):
+    """Allow a bounded pause inside a six-digit PIN or a spoken number."""
+    tokens = words(text)
+    count = 0
+    for token in reversed(tokens):
+        if token.isdecimal():
+            count += len(token)
+        elif token in DIGITS:
+            count += 1
+        else:
+            break
+    if count >= 6:
+        return NORMAL_DELAY
+    joined = " ".join(tokens)
+    # A lone Hindi "do" may be a verb, e.g. "cancel kar do".
+    if count >= 2 or (count and tokens[-1].isdecimal()):
+        return DIGIT_DELAY
+    if PIN.search(joined) and (
+        count or tokens[-1] in {"pin", "पिन", "code", "कोड", "hai", "है"}
+    ):
+        return DIGIT_DELAY
+    return NORMAL_DELAY
+
+
+class TurnPolicy:
+    def __init__(self, session):
+        self.session = session
+        self.delay = NORMAL_DELAY
+        self.pending = ""
+        session.on("conversation_item_added", self.committed)
+
+    def committed(self, event):
+        if event.item.type == "message" and event.item.role == "user":
+            self.pending = ""
+            self.set_delay(NORMAL_DELAY)
+
+    def set_delay(self, delay):
+        if self.delay != delay:
+            self.session.update_options(endpointing_opts={"min_delay": delay})
+            self.delay = delay
+
+    def final(self, text):
+        self.pending = f"{self.pending} {text}".strip()
+        self.set_delay(endpoint_delay(self.pending))

@@ -6,9 +6,10 @@ from contextlib import aclosing
 from time import perf_counter
 
 from livekit import agents
-from livekit.agents import llm
+from livekit.agents import llm, stt
 
 from aira.providers import MAX_CHARS, MAX_REPLIES, MODEL_TIMEOUT
+from aira.turns import TurnPolicy
 
 INSTRUCTIONS = """You are Aira, the AI receptionist for a fictional diagnostic lab.
 Introduce yourself once as Aira, an AI receptionist. Never solicit real details.
@@ -79,6 +80,8 @@ class Receptionist(agents.Agent):
         self.first_audio = False
 
     async def stt_node(self, audio, model_settings):
+        policy = TurnPolicy(self.session)
+
         async def measured():
             async for frame in audio:
                 self.input_seconds += frame.duration
@@ -87,6 +90,11 @@ class Receptionist(agents.Agent):
         async for event in agents.Agent.default.stt_node(
             self, measured(), model_settings
         ):
+            if (
+                event.type == stt.SpeechEventType.FINAL_TRANSCRIPT
+                and event.alternatives
+            ):
+                policy.final(event.alternatives[0].text)
             yield event
 
     async def llm_node(self, chat_ctx, tools, model_settings):

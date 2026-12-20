@@ -8,7 +8,7 @@ from time import perf_counter
 from livekit import agents
 from livekit.agents import llm
 
-from aira.providers import MAX_CHARS, MAX_REPLIES
+from aira.providers import MAX_CHARS, MAX_REPLIES, MODEL_TIMEOUT
 
 INSTRUCTIONS = """You are Aira, the AI receptionist for a fictional diagnostic lab.
 Identify yourself as AI on your first response and request fictional details only.
@@ -24,7 +24,7 @@ BOUNDARY = re.compile(r"[!?।]+|\.(?=\s)")
 ABBREVIATION = re.compile(r"(?:\b(?:Dr|Mr|Mrs|Ms|Rs|Prof)|\b[A-Z])\.$", re.IGNORECASE)
 
 
-async def phrases(stream, *, timeout=10.0, limit=MAX_CHARS):
+async def phrases(stream, *, timeout=MODEL_TIMEOUT, limit=MAX_CHARS):
     """Wait for a complete boundary, including lookahead for a decimal point."""
     buffer = ""
     remaining = limit
@@ -117,9 +117,9 @@ class Receptionist(agents.Agent):
                     yield agents.FlushSentinel()
                     sent = True
             if not sent:
-                self.emit("error")
+                self.emit("error", stage="model")
         except TimeoutError:
-            self.emit("timeout")
+            self.emit("timeout", stage="model")
         finally:
             self.generating = False
 
@@ -149,7 +149,7 @@ class Receptionist(agents.Agent):
                 except StopAsyncIteration:
                     break
                 except TimeoutError:
-                    self.emit("timeout")
+                    self.emit("timeout", stage="synthesis")
                     return
                 if not self.first_audio:
                     self.first_audio = True

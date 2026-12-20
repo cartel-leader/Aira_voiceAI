@@ -89,9 +89,17 @@ class CallEvents:
         @session.on("error")
         def error(ev):
             if not getattr(ev.error, "recoverable", False):
-                self.emit("error")
+                stage = {
+                    "stt_error": "recognition",
+                    "llm_error": "model",
+                    "tts_error": "synthesis",
+                }.get(getattr(ev.error, "type", ""), "session")
+                self.emit("error", stage=stage)
 
-        session.on("user_transcription_timeout", lambda _: self.emit("timeout"))
+        session.on(
+            "user_transcription_timeout",
+            lambda _: self.emit("timeout", stage="recognition"),
+        )
         session.on("close", lambda _: self.emit("ended"))
 
     async def publish(self):

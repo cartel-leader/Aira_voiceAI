@@ -29,3 +29,34 @@ def test_timing_excludes_identifiers_and_missing_fields():
         metrics={"e2e_latency": 1.02, "provider_request_ids": ["private"]},
     )
     assert timing(message) == {"response": 1020}
+
+
+def test_provider_error_reports_stage_only():
+    from livekit import agents
+
+    from aira.telemetry import CallEvents
+
+    async def run():
+        session = agents.AgentSession()
+        bridge = CallEvents(None)
+        bridge.bind(session)
+        session.emit(
+            "error",
+            SimpleNamespace(
+                error=SimpleNamespace(
+                    type="llm_error",
+                    recoverable=False,
+                    error=Exception("sensitive details"),
+                )
+            ),
+        )
+        assert bridge.events.get_nowait() == {
+            "turn": 0,
+            "kind": "error",
+            "stage": "model",
+        }
+        assert bridge.finished.is_set()
+
+    import asyncio
+
+    asyncio.run(run())

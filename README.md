@@ -1,44 +1,49 @@
 # Aira
 
-Aira is a browser-based voice prototype for a fictional diagnostic lab. The current version checks both directions of a WebRTC call. Once the worker receives a microphone frame, it plays a short greeting. The transcript shows that greeting. The app doesn't record or transcribe the caller.
+Aira is a browser-based voice prototype for a fictional Indian diagnostic lab. It supports a local audio check, a speech-triggered rehearsal and an opt-in Hinglish conversation. Use fictional details only. Lab data, bookings and medical advice are unavailable.
 
 ## Run locally
 
-The local setup targets Apple Silicon Macs. You'll need Python 3.12, uv, Node.js 22.12 or later, npm, Make and the Rishi voice in macOS.
+On an Apple Silicon Mac, install Python 3.12, uv, Node.js 22.12 or later, npm, Make and the macOS Rishi voice. Run `make setup` to install locked dependencies, verify the LiveKit server download and generate local speech fixtures.
 
-```sh
-make setup
-make run
-```
+Choose one launcher, then open [localhost:8000](http://127.0.0.1:8000). Click **Start call** and allow microphone access. Use Ctrl+C to stop the launcher before changing modes.
 
-Open [localhost:8000](http://127.0.0.1:8000), click **Start call** and allow microphone access. Silence is enough to trigger the greeting. Click **End call** to release the mic. Press Ctrl+C in the terminal to stop the services.
+| Command | What to expect |
+| --- | --- |
+| `make run` | A prepared greeting after the first microphone frame. No keys. |
+| `make rehearsal` | Speak after **Listening** appears. Real Silero detection triggers a sample CBC and HbA1c exchange. Both captions and the voice reply are fixtures. No keys. |
+| `make live` | Metered speech and text generation. Speak in Hindi, English or Hinglish after **Listening** appears. |
 
-The installer checks the LiveKit server download against a pinned checksum and generates the greeting on your Mac. Local calls need no API keys.
+For live mode, create a private `.env` using the placeholders in `.env.example`. Set `SARVAM_API_KEY` and `GEMINI_API_KEY`. LiveKit runs locally. The worker sends microphone audio and reply text to Sarvam and conversation text to Gemini. Recording is off in Aira. Check provider data policies and available credits before use.
 
-## How the call works
+The live launcher issues one ticket per run and limits the session to 45 seconds or two replies. Generation waits for a committed user turn. Each reply has a 192-token generation budget and a 180-character speech limit. These safeguards do not enforce a provider billing cap.
+
+## Audio path
 
 ```mermaid
 flowchart LR
-    Browser[React] -->|Request a token| API[FastAPI]
-    API -->|Room URL and token| Browser
-    Browser <-->|WebRTC| Room[LiveKit]
-    Room <-->|Audio| Worker[Python worker]
+    B[React] -->|Request token| API[FastAPI]
+    API -->|Room URL and grant| B
+    B <-->|WebRTC| LK[LiveKit]
+    LK <-->|Audio and events| W[Python AgentSession]
+    W --> V[Silero VAD]
+    W --> S[Saaras v3]
+    V --> T[Turn detection]
+    S --> T
+    T --> G[Gemini 3.8 Flash]
+    G -->|Complete phrases| A[Bulbul v4 Flash]
+    A --> W
 ```
 
-FastAPI issues a two-minute token for a new room and dispatches the worker. The browser can publish its microphone and subscribe to the reply. The worker streams mono PCM audio at 24 kHz in 20 ms frames.
+FastAPI issues a two-minute microphone and subscription grant for a new room. Keep the app on localhost. It lacks user authentication.
 
-The timing panel measures room connection and the browser's playback event from the initial click. Those times include the microphone prompt. The playback event can fire before the first audible word.
+**Transcript** shows the current call. **Timing** separates browser connection and playback events from worker timings. The first worker audio frame precedes network delivery to the speaker. The speech estimate uses the larger of submitted and SDK-reported usage per service, before credits and taxes. [Sarvam rates](https://www.sarvam.ai/api-pricing) and [Gemini rates](https://ai.google.dev/gemini-api/docs/pricing) can change.
 
-## Tests
+## Checks
 
-```sh
-make check
-```
+- `make check` runs lint, Python tests, TypeScript checks and a production build.
+- `make vad` compares a synthetic clip, quiet and paused variants, and silence.
+- With the matching launcher running, use a second terminal for `make test-call` or `make test-rehearsal`. Both use Chrome without provider keys.
+- `make test-live` consumes the live ticket and can incur charges. It sends one synthetic utterance through Chrome. The reported signal timing uses the scheduled end of the clip and the first detected remote audio energy. It cannot establish physical speaker latency.
 
-This runs lint, Python tests, TypeScript checks and a production build. For an end-to-end check, leave the local services running and run `make test-call` in a second terminal. It uses Chrome with a simulated microphone to check playback, redial, hangup, denied microphone access and token errors.
-
-## Optional LiveKit Cloud connection
-
-Copy `.env.example` to `.env` and fill in your LiveKit project credentials. Stop the local server before running `make cloud`. The worker and web app stay on your Mac while audio passes through LiveKit Cloud. [Usage charges may apply](https://livekit.io/pricing).
-
-Keep the app on localhost. The token endpoint has no user authentication.
+For an optional Cloud transport check, fill in the LiveKit variables and run `make cloud`. The prepared greeting uses a local worker and a [LiveKit Cloud room](https://livekit.io/pricing). This does not deploy the application.

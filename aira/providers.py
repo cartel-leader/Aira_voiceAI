@@ -11,6 +11,7 @@ SPEAKER = "ishita_enhi_customer"
 LIVE_SECONDS = 45
 MAX_REPLIES = 2
 MAX_CHARS = 180
+MODEL_TIMEOUT = 18
 
 
 def live_models():
@@ -55,7 +56,9 @@ def session_options():
         },
         "conn_options": agents.SessionConnectOptions(
             stt_conn_options=options,
-            llm_conn_options=options,
+            llm_conn_options=agents.APIConnectOptions(
+                max_retry=0, timeout=MODEL_TIMEOUT
+            ),
             tts_conn_options=options,
             max_unrecoverable_errors=1,
         ),

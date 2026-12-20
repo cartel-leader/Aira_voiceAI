@@ -30,3 +30,13 @@ rehearsal: build
 
 live: build
 	$(PY) scripts/run.py --pipeline live
+
+.PHONY: test-rehearsal test-live vad
+test-rehearsal:
+	cd web && node test-conversation.mjs
+
+test-live:
+	cd web && node test-conversation.mjs --live
+
+vad:
+	$(PY) -m scripts.vad_check

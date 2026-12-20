@@ -57,8 +57,11 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
     if (stopped || !participant?.isAgent) return
     if (topic === 'aira.call' && pipeline !== 'check') {
       const event = JSON.parse(new TextDecoder().decode(bytes))
-      if (event.kind === 'error') return end('A speech service failed. Check the worker terminal.')
-      if (event.kind === 'timeout') return end('The speech service took too long. Call stopped.')
+      if (event.kind === 'error' || event.kind === 'timeout') {
+        const stages: Record<string, string> = { recognition: 'Transcription', model: 'Text generation', synthesis: 'Voice synthesis' }
+        const stage = stages[event.stage] ?? 'The call'
+        return end(stage + (event.kind === 'timeout' ? ' timed out.' : ' failed. Check the worker terminal.'))
+      }
       if (event.kind === 'limit') return end('Session limit reached. Your transcript is available below.')
       if (event.kind === 'ended') return end()
       if (event.kind === 'ready') {

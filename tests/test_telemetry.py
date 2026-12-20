@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 from livekit.agents import llm, metrics
@@ -57,6 +58,25 @@ def test_provider_error_reports_stage_only():
         }
         assert bridge.finished.is_set()
 
-    import asyncio
+    asyncio.run(run())
+
+
+def test_missing_transcript_keeps_call_open_for_next_turn():
+    from livekit import agents
+
+    from aira.telemetry import CallEvents
+
+    async def run():
+        session = agents.AgentSession()
+        bridge = CallEvents(None)
+        bridge.bind(session)
+        session.emit("user_transcription_timeout", SimpleNamespace())
+        assert bridge.events.get_nowait() == {"kind": "missed", "turn": 0}
+        assert not bridge.finished.is_set()
+        session.emit(
+            "conversation_item_added",
+            SimpleNamespace(item=llm.ChatMessage(role="user", content=["CBC?"])),
+        )
+        assert bridge.events.get_nowait()["turn"] == 1
 
     asyncio.run(run())

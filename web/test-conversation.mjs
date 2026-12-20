@@ -38,12 +38,12 @@ try {
       source.start(input.currentTime + 0.45)
       window.utteranceEnd = performance.now() + 450 + source.buffer.duration * 1000
     }, wav.toString('base64'))
-    const stats = await page.evaluate(async () => {
+    const stats = await page.evaluate(async waitMs => {
       const started = performance.now()
       const analyser = input.createAnalyser()
       const samples = new Float32Array(analyser.fftSize)
       let attached = false, first = null, frames = 0
-      while (performance.now() - started < 23000) {
+      while (performance.now() - started < waitMs) {
         const el = document.querySelector('audio')
         if (!attached && el?.srcObject?.active) {
           window.received = input.createMediaStreamSource(el.srcObject)
@@ -62,7 +62,7 @@ try {
         await new Promise(resolve => setTimeout(resolve, 25))
       }
       return { receivedAfterSpeechMs: first, activeWindows: frames }
-    })
+    }, live ? 45000 : 23000)
     console.log('Browser signal proxy', stats)
     const lines = await page.locator('main .captions p').allTextContents()
     console.log('Test name matches in synthetic captions', lines.map(line => ({

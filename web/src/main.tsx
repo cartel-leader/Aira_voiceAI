@@ -26,7 +26,8 @@ function App() {
   const speaking = active && (conversation.status === 'speaking' || phase === 'reply')
   const stage = speaking ? 'Aira is speaking' : conversation.status === 'thinking' ? 'Thinking…' :
     conversation.status === 'listening' ? 'Listening' : 'Joining…'
-  const description = live ? 'Speak in Hindi, English or Hinglish. Use fictional details only.' :
+  const description = conversation.missed && conversation.status === 'listening' ? 'I missed that. Please repeat your question.' :
+    live ? 'Speak in Hindi, English or Hinglish. Use fictional details only.' :
     'Speak a sentence to trigger a sample transcript and reply.'
   useEffect(() => {
     fetch('/api/status').then(r => r.json()).then(s => { setMode(s.mode); setPipeline(s.pipeline) }).catch(() => setMode('offline'))

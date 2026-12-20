@@ -22,7 +22,7 @@ export type Turn = {
 }
 
 type SpeechEvent = { turn: number } & (
-  | { kind: 'ready' | 'error' | 'limit' | 'ended' | 'timeout' }
+  | { kind: 'ready' | 'error' | 'limit' | 'ended' | 'timeout' | 'missed' }
   | { kind: 'state', state: string }
   | { kind: 'caption' | 'draft', text: string }
   | { kind: 'token', ms: number }
@@ -34,6 +34,7 @@ type SpeechEvent = { turn: number } & (
 export type Conversation = {
   turns: Record<number, Turn>
   draft: string
+  missed?: boolean
   usage?: Usage
   status: string
 }
@@ -47,14 +48,18 @@ export function receive(current: Conversation, event: SpeechEvent): Conversation
     case 'ready': return { ...next, status: 'listening' }
     case 'state': return { ...next, status: event.state }
     case 'usage': return { ...next, usage: event }
-    case 'draft': return { ...next, draft: event.text }
+    case 'missed': return { ...next, draft: '', missed: current.status === 'listening' }
+    case 'draft': return { ...next, draft: event.text, missed: false }
     case 'token': turn.token = event.ms; break
     case 'audio': turn.overlap = event.overlap; turn.tts = event.ms; break
     case 'caption': turn.assistant = (turn.assistant ?? '') + event.text; break
     case 'message':
       Object.assign(turn, event.timing)
       turn[event.role] = event.text
-      if (event.role === 'user') next.draft = ''
+      if (event.role === 'user') {
+        next.draft = ''
+        next.missed = false
+      }
       else turn.interrupted = event.interrupted
       break
     default: return current

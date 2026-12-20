@@ -96,10 +96,9 @@ class CallEvents:
                 }.get(getattr(ev.error, "type", ""), "session")
                 self.emit("error", stage=stage)
 
-        session.on(
-            "user_transcription_timeout",
-            lambda _: self.emit("timeout", stage="recognition"),
-        )
+        # Speech activity without words can be noise. Keep the existing session
+        # and its time limit, without submitting an empty turn to the model.
+        session.on("user_transcription_timeout", lambda _: self.emit("missed"))
         session.on("close", lambda _: self.emit("ended"))
 
     async def publish(self):

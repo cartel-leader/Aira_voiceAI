@@ -1,0 +1,25 @@
+PY = .venv/bin/python
+.PHONY: setup check build run cloud test-call
+
+setup:
+	uv sync --locked
+	npm --prefix web ci --no-audit --no-fund
+	sh scripts/install-livekit.sh
+	$(PY) -m aira.audio
+
+check:
+	.venv/bin/ruff check aira scripts tests
+	$(PY) -m pytest -q
+	$(MAKE) build
+
+build:
+	npm --prefix web run build
+
+run: build
+	$(PY) scripts/run.py
+
+cloud: build
+	$(PY) scripts/run.py --cloud
+
+test-call:
+	npm --prefix web run test:call

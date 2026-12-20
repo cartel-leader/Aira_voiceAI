@@ -1,0 +1,154 @@
+"""Turn text deltas into complete, bounded phrases for LiveKit's TTS pipeline."""
+
+import asyncio
+import re
+from contextlib import aclosing
+from time import perf_counter
+
+from livekit import agents
+from livekit.agents import llm
+
+from aira.providers import MAX_CHARS, MAX_REPLIES
+
+INSTRUCTIONS = """You are Aira, the AI receptionist for a fictional diagnostic lab.
+Identify yourself as AI on your first response and request fictional details only.
+Reply in the caller's Hindi, Indian English or Hinglish. Write Hindi in Devanagari and
+English words in Latin script. Keep CBC, thyroid profile and HbA1c intact.
+Use at most two short spoken sentences, under 150 characters total. No markdown.
+You can clarify a test name or repeat what you heard. No lab data or tools are
+available. Never invent prices, availability, preparation, results or bookings.
+Never claim a transfer or action. Give no clinical advice or interpretation.
+If asked, explain the limitation briefly. Never request personal identifiers."""
+BOUNDARY = re.compile(r"[!?।]+|\.(?=\s)")
+ABBREVIATION = re.compile(r"(?:\b(?:Dr|Mr|Mrs|Ms|Rs|Prof)|\b[A-Z])\.$", re.IGNORECASE)
+
+
+async def phrases(stream, *, timeout=10.0, limit=MAX_CHARS):
+    """Wait for a complete boundary, including lookahead for a decimal point."""
+    buffer = ""
+    remaining = limit
+    iterator = aiter(stream)
+    while True:
+        try:
+            async with asyncio.timeout(timeout):
+                part = await anext(iterator)
+        except StopAsyncIteration:
+            break
+        buffer += part
+        while True:
+            cut = next(
+                (
+                    m.end()
+                    for m in BOUNDARY.finditer(buffer)
+                    if not ABBREVIATION.search(buffer[: m.end()])
+                ),
+                None,
+            )
+            if cut is None:
+                break
+            phrase, buffer = buffer[:cut].strip(), buffer[cut:]
+            if len(phrase) > remaining:
+                return
+            yield phrase
+            remaining -= len(phrase) + 1
+        if len(buffer.strip()) > remaining:
+            return
+    if buffer.strip() and len(buffer.strip()) <= remaining:
+        yield buffer.strip()
+
+
+class Receptionist(agents.Agent):
+    def __init__(self, emit):
+        super().__init__(instructions=INSTRUCTIONS)
+        self.emit = emit
+        self.turn = 0
+        self.generating = False
+        self.first_audio = False
+        self.input_seconds = 0.0
+        self.characters = 0
+
+    async def on_user_turn_completed(self, turn_ctx, new_message):
+        if self.turn >= MAX_REPLIES:
+            self.emit("limit")
+            raise agents.StopResponse()
+        self.turn += 1
+        self.first_audio = False
+
+    async def stt_node(self, audio, model_settings):
+        async def measured():
+            async for frame in audio:
+                self.input_seconds += frame.duration
+                yield frame
+
+        async for event in agents.Agent.default.stt_node(
+            self, measured(), model_settings
+        ):
+            yield event
+
+    async def llm_node(self, chat_ctx, tools, model_settings):
+        started = perf_counter()
+        self.generating = True
+
+        async def deltas():
+            first = True
+            stream = agents.Agent.default.llm_node(
+                self, chat_ctx, tools, model_settings
+            )
+            async with aclosing(stream):
+                async for chunk in stream:
+                    if (
+                        isinstance(chunk, llm.ChatChunk)
+                        and chunk.delta
+                        and chunk.delta.content
+                    ):
+                        if first:
+                            self.emit(
+                                "token", ms=round((perf_counter() - started) * 1000)
+                            )
+                            first = False
+                        yield chunk.delta.content
+
+        try:
+            sent = False
+            async with aclosing(deltas()) as parts:
+                async for phrase in phrases(parts):
+                    yield (" " if sent else "") + phrase
+                    yield agents.FlushSentinel()
+                    sent = True
+            if not sent:
+                self.emit("error")
+        except TimeoutError:
+            self.emit("timeout")
+        finally:
+            self.generating = False
+
+    async def transcription_node(self, text, model_settings):
+        # LiveKit forwards each segment as it reaches playout.
+        async for delta in text:
+            self.emit("caption", text=str(delta))
+            yield delta
+
+    async def speak(self, text, model_settings):
+        async for frame in agents.Agent.default.tts_node(self, text, model_settings):
+            yield frame
+
+    async def tts_node(self, text, model_settings):
+        async def counted():
+            async for part in text:
+                self.characters += len(part)
+                yield part
+
+        async with aclosing(self.speak(counted(), model_settings)) as audio:
+            while True:
+                try:
+                    async with asyncio.timeout(12):
+                        frame = await anext(audio)
+                except StopAsyncIteration:
+                    break
+                except TimeoutError:
+                    self.emit("timeout")
+                    return
+                if not self.first_audio:
+                    self.first_audio = True
+                    self.emit("audio", overlap=self.generating)
+                yield frame

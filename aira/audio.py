@@ -31,7 +31,7 @@ def frames(path=WAV):
             )
 
 
-if __name__ == "__main__":
+def generate(path, text):
     WAV.parent.mkdir(exist_ok=True)
     subprocess.run(
         [
@@ -41,10 +41,20 @@ if __name__ == "__main__":
             "-r",
             "160",
             "-o",
-            str(WAV),
+            str(path),
             f"--data-format=LEI16@{RATE}",
-            GREETING,
+            text,
         ],
         check=True,
     )
+    if not any(any(frame.data) for frame in frames(path)):
+        raise ValueError("Synthetic voice unavailable")
+
+
+if __name__ == "__main__":
+    from aira.rehearsal import LINES
+
+    generate(WAV, GREETING)
+    for line, path in LINES.items():
+        generate(path, line)
     print(f"Generated {sum(frame.duration for frame in frames()):.2f}s local greeting.")

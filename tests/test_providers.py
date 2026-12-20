@@ -14,10 +14,11 @@ def test_ordinary_runs_never_read_keys(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("SARVAM_API_KEY=example\nGEMINI_API_KEY=example")
     assert provider_keys("check") == provider_keys("rehearsal") == {}
-    assert set(provider_keys("live")) == {"SARVAM_API_KEY", "GEMINI_API_KEY"}
+    assert set(provider_keys("live")) == {"SARVAM_API_KEY"}
+    assert set(provider_keys("live", "gemini")) == {"SARVAM_API_KEY", "GEMINI_API_KEY"}
     (tmp_path / ".env").write_text("SARVAM_API_KEY=example")
     with pytest.raises(SystemExit, match="GEMINI_API_KEY"):
-        provider_keys("live")
+        provider_keys("live", "gemini")
 
 
 def test_single_live_ticket(monkeypatch):
@@ -26,7 +27,11 @@ def test_single_live_ticket(monkeypatch):
     monkeypatch.setenv("AIRA_PIPELINE", "live")
     monkeypatch.setattr(api, "live_ticket", Lock())
     client = TestClient(api.app, base_url="http://localhost")
-    assert client.get("/api/status").json() == {"mode": "local", "pipeline": "live"}
+    assert client.get("/api/status").json() == {
+        "mode": "local",
+        "pipeline": "live",
+        "llm": "sarvam",
+    }
     assert client.post("/api/token").status_code == 403
     headers = {"X-Aira-Call": "start"}
     assert client.post("/api/token", headers=headers).status_code == 200
@@ -39,7 +44,7 @@ def test_live_plugin_configuration_without_network(monkeypatch):
 
     async def check():
         models = live_models()
-        # AgentSession eagerly calls the Google models endpoint on construction.
+        assert models["llm"].model == "sarvam-105b-conversations"
         monkeypatch.setattr(models["llm"], "prewarm", lambda **kwargs: None)
         try:
             assert models["stt"].capabilities.streaming
@@ -56,6 +61,7 @@ def test_live_plugin_configuration_without_network(monkeypatch):
 def test_flash_uses_supported_thinking_level(monkeypatch):
     from livekit.plugins import google
 
+    monkeypatch.setenv("AIRA_LLM", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "fixture")
     monkeypatch.setenv("SARVAM_API_KEY", "fixture")
     monkeypatch.setattr(google, "LLM", lambda **options: options)

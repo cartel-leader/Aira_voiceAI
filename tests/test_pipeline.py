@@ -13,7 +13,7 @@ from livekit import agents
 from livekit.agents.voice import io as voice_io
 from livekit.plugins import google, sarvam
 
-from aira.providers import LLM_MODEL, TTS_MODEL, live_models, session_options
+from aira.providers import GEMINI_MODEL, TTS_MODEL, live_models, session_options
 from aira.streaming import Receptionist
 
 
@@ -92,7 +92,7 @@ def test_real_plugins_with_simulated_responses(monkeypatch):
             return socket
 
         async def generate(self, *, model, contents, config):
-            assert model == LLM_MODEL
+            assert model == GEMINI_MODEL
 
             async def chunks():
                 for part in ("आपका Hb", "A1c सवाल मिला। ", "कृपया दोहराएँ।"):
@@ -112,6 +112,7 @@ def test_real_plugins_with_simulated_responses(monkeypatch):
             return chunks()
 
         monkeypatch.setenv("SARVAM_API_KEY", "fixture")
+        monkeypatch.setenv("AIRA_LLM", "gemini")
         monkeypatch.setenv("GEMINI_API_KEY", "fixture")
         monkeypatch.setattr(google.LLM, "prewarm", lambda self, **kwargs: None)
         monkeypatch.setattr(models.AsyncModels, "generate_content_stream", generate)

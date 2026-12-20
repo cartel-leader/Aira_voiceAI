@@ -56,20 +56,22 @@ def safe_logs(service, stream):
         print(f"{service}: {category}", file=sys.stderr)
 
 
-def provider_keys(pipeline):
+def provider_keys(pipeline, llm="sarvam"):
     if pipeline != "live":
         return {}
     credentials = dotenv_values(".env", interpolate=False)
-    keys = ("SARVAM_API_KEY", "GEMINI_API_KEY")
+    keys = ("SARVAM_API_KEY",)
+    if llm == "gemini":
+        keys += ("GEMINI_API_KEY",)
     missing = [name for name in keys if not (credentials.get(name) or "").strip()]
     if missing:
         raise SystemExit("Missing in .env: " + ", ".join(missing))
     return {name: credentials[name].strip() for name in keys}
 
 
-def run(cloud, pipeline="check"):
-    worker_keys = provider_keys(pipeline)
-    settings = config(cloud) | {"AIRA_PIPELINE": pipeline}
+def run(cloud, pipeline="check", llm="sarvam"):
+    worker_keys = provider_keys(pipeline, llm)
+    settings = config(cloud) | {"AIRA_PIPELINE": pipeline, "AIRA_LLM": llm}
     children = []
     base = {
         k: v
@@ -181,6 +183,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--pipeline", choices=("check", "rehearsal", "live"), default="check"
     )
+    parser.add_argument("--llm", choices=("sarvam", "gemini"), default="sarvam")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     args = parser.parse_args()
-    run(args.cloud, args.pipeline)
+    run(args.cloud, args.pipeline, args.llm)

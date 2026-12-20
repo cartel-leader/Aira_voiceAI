@@ -14,7 +14,7 @@ Choose one launcher, then open [localhost:8000](http://127.0.0.1:8000). Click **
 | `make rehearsal` | Speak after **Listening** appears. Real Silero detection triggers a sample CBC and HbA1c exchange. Both captions and the voice reply are fixtures. No keys. |
 | `make live` | Metered speech and text generation. Speak in Hindi, English or Hinglish after **Listening** appears. |
 
-For live mode, create a private `.env` using the placeholders in `.env.example`. Set `SARVAM_API_KEY` and `GEMINI_API_KEY`. LiveKit runs locally. The worker sends microphone audio and reply text to Sarvam and conversation text to Gemini. Recording is off in Aira. Check provider data policies and available credits before use.
+For live mode, create a private `.env` using the placeholders in `.env.example`. Set `SARVAM_API_KEY`. LiveKit runs locally. Sarvam handles microphone audio, conversation text and speech synthesis by default. To send conversation text to Gemini instead, also set `GEMINI_API_KEY` and run `make live LLM=gemini`. Only the selected text model runs. Recording is off in Aira. Check provider data policies and available credits before use.
 
 The live launcher issues one ticket per run and limits the session to 45 seconds or two replies. Generation waits for a committed user turn. Each reply has a 192-token generation budget and a 180-character speech limit. These safeguards do not enforce a provider billing cap.
 
@@ -30,14 +30,14 @@ flowchart LR
     W --> S[Saaras v3]
     V --> T[Turn detection]
     S --> T
-    T --> G[Gemini 3.8 Flash]
+    T --> G[Sarvam 105B Conversations or Gemini 3.8 Flash]
     G -->|Complete phrases| A[Bulbul v4 Flash]
     A --> W
 ```
 
 FastAPI issues a two-minute microphone and subscription grant for a new room. Keep the app on localhost. It lacks user authentication.
 
-**Transcript** shows the current call. **Timing** separates browser connection and playback events from worker timings. The first worker audio frame precedes network delivery to the speaker. The speech estimate uses the larger of submitted and SDK-reported usage per service, before credits and taxes. [Sarvam rates](https://www.sarvam.ai/api-pricing) and [Gemini rates](https://ai.google.dev/gemini-api/docs/pricing) can change.
+**Transcript** shows the current call. **Timing** separates browser connection and playback events from worker timings. The first worker audio frame precedes network delivery to the speaker. The speech estimate uses the larger of submitted and SDK-reported usage per service. It excludes text generation, credits and taxes. [Sarvam rates](https://www.sarvam.ai/api-pricing) and [Gemini rates](https://ai.google.dev/gemini-api/docs/pricing) can change.
 
 ## Checks
 

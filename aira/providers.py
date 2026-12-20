@@ -5,7 +5,7 @@ import os
 from livekit import agents
 
 STT_MODEL = "saaras:v3"
-LLM_MODEL = "gemini-3.8-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 TTS_MODEL = "bulbul:v4-flash"
 SPEAKER = "ishita_enhi_customer"
 LIVE_SECONDS = 45
@@ -25,9 +25,16 @@ def live_models():
             language="hi-IN",
             mode="codemix",
         ),
-        "llm": google.LLM(
+        "llm": sarvam.LLM(
+            api_key=sarvam_key,
+            model="sarvam-105b-conversations",
+            base_url="https://api.sarvam.ai/v2",
+            max_tokens=192,
+        )
+        if os.getenv("AIRA_LLM", "sarvam") == "sarvam"
+        else google.LLM(
             api_key=os.environ["GEMINI_API_KEY"],
-            model=LLM_MODEL,
+            model=GEMINI_MODEL,
             max_output_tokens=192,
             # Gemini 3.8 Flash rejects MINIMAL even though the plugin accepts it.
             thinking_config={"thinking_level": "LOW"},

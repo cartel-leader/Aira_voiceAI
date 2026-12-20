@@ -29,7 +29,7 @@ rehearsal: build
 	$(PY) scripts/run.py --pipeline rehearsal
 
 live: build
-	$(PY) scripts/run.py --pipeline live
+	$(PY) scripts/run.py --pipeline live --llm $(or $(LLM),sarvam)
 
 .PHONY: test-rehearsal test-live vad
 test-rehearsal:

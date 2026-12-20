@@ -13,6 +13,7 @@ const panels = { help: 'About this call', transcript: 'Transcript', timing: 'Cal
 
 function App() {
   const [pipeline, setPipeline] = useState<Pipeline>('check')
+  const [gemini, setGemini] = useState(false)
   const [mode, setMode] = useState('')
   const [state, setState] = useState(idle)
   const [panel, setPanel] = useState<keyof typeof panels>('help')
@@ -30,7 +31,7 @@ function App() {
     live ? 'Speak in Hindi, English or Hinglish. Use fictional details only.' :
     'Speak a sentence to trigger a sample transcript and reply.'
   useEffect(() => {
-    fetch('/api/status').then(r => r.json()).then(s => { setMode(s.mode); setPipeline(s.pipeline) }).catch(() => setMode('offline'))
+    fetch('/api/status').then(r => r.json()).then(s => { setGemini(s.llm === 'gemini'); setMode(s.mode); setPipeline(s.pipeline) }).catch(() => setMode('offline'))
     const stop = () => session.current?.end()
     window.addEventListener('pagehide', stop)
     return () => { stop(); window.removeEventListener('pagehide', stop) }
@@ -61,7 +62,7 @@ function App() {
       <p className="intro" role="status">{message || (blocked ? 'Allow audio to hear the greeting.' :
         chat ? description : active ? (!mic ? 'Allow microphone access to connect.' : phase === 'done' ? 'You can end the call or view the transcript.' : 'Voice check only. Use fictional details.') :
         'Test your mic and hear a sample greeting.')}</p>
-      {chat && <div className="notice">{live ? 'Sarvam + Gemini · Metered · 2 replies or 45 seconds' : 'Simulated conversation · Real speech detection'}</div>}
+      {chat && <div className="notice">{live ? `${gemini ? 'Sarvam + Gemini' : 'Sarvam 105B'} · Metered · 2 replies or 45 seconds` : 'Simulated conversation · Real speech detection'}</div>}
       {chat && (active || conversation.usage) && <Captions data={conversation} compact/>}
       <div className="controls">
         {blocked && <button className="primary" onClick={() => session.current?.play()}><Volume2/>Play</button>}
@@ -79,7 +80,7 @@ function App() {
         <div className="row"><h2 id="panel">{panels[panel]}</h2><button className="icon" aria-label="Close" onClick={() => dialog.current?.close()}><X/></button></div>
         {panel === 'help' && <>
           {chat ? <>
-            <p>{live ? 'Sarvam receives microphone audio and generated speech text. Gemini receives transcribed text. Provider policies apply and usage may cost money.' : 'Silero detects speech on your Mac. Your words are not recognized. Both captions and the reply use fixed examples.'}</p>
+            <p>{live ? `Sarvam receives microphone audio and reply text. ${gemini ? 'Gemini' : 'Sarvam'} receives the transcript. Provider policies apply and usage may cost money.` : 'Silero detects speech on your Mac. Your words are not recognized. Both captions and the reply use fixed examples.'}</p>
             <p>Aira is an AI demo for a fictional lab. Use fictional details only. No bookings or medical advice.</p>
           </> : <><p>Aira is an AI receptionist for a fictional diagnostic lab. This voice check plays one prepared greeting after the worker receives microphone audio.</p>
           <p>{mode === 'local' ? 'Audio stays on this Mac.' : 'LiveKit Cloud relays your audio.'} Recording is off. Use fictional details only. Conversation and bookings are unavailable.</p></>}

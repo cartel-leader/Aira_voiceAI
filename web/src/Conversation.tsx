@@ -33,8 +33,8 @@ export function Details({ data, live }: { data: Conversation; live: boolean }) {
       <p className="row">Speech input <strong>{u.seconds.toFixed(1)} s</strong></p>
       <p className="row">Speech output <strong>{u.chars} characters</strong></p>
       <p className="row">Model tokens (in / out)<strong>{u.input} / {u.output}</strong></p>
-      {live && <><p className="row">Sarvam estimate <strong>₹{u.speechInr.toFixed(3)}</strong></p>
-        <small>Before credits, taxes and Gemini usage. Usage reports may lag.</small></>}
+      {live && <><p className="row">Speech estimate <strong>₹{u.speechInr.toFixed(3)}</strong></p>
+        <small>Before credits, taxes and text generation. Usage reports may lag.</small></>}
     </>}
     {Object.entries(data.turns).map(([n, t]) => <section key={n}>
       <h3>Turn {n}</h3><TurnMetrics turn={t}/>

@@ -51,6 +51,17 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
     }
   }
 
+  function reconnecting() {
+    if (!stopped) update({ message: 'Reconnecting…' })
+  }
+  room.on(RoomEvent.SignalReconnecting, reconnecting)
+  room.on(RoomEvent.Reconnecting, reconnecting)
+  room.on(RoomEvent.Reconnected, () => {
+    if (!stopped) {
+      update({ message: '' })
+      void play()
+    }
+  })
   room.on(RoomEvent.Disconnected, () => end('Disconnected. Start another call to retry.'))
   room.on(RoomEvent.ParticipantDisconnected, () => end('Aira left the call.'))
   room.on(RoomEvent.DataReceived, (bytes, participant, _, topic) => {

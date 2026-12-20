@@ -40,3 +40,7 @@ test-live:
 
 vad:
 	$(PY) -m scripts.vad_check
+
+.PHONY: test-interrupt
+test-interrupt:
+	cd web && node test-conversation.mjs --interrupt

@@ -28,8 +28,10 @@ flowchart LR
     LK <-->|Audio and events| W[Python AgentSession]
     W --> V[Silero VAD]
     W --> S[Saaras v3]
-    V --> T[Turn detection]
-    S --> T
+    V --> T[LiveKit turn detection]
+    S --> P[Transcript and pause policy]
+    P --> T
+    T -->|Interrupt and trim playback| W
     T --> G[Sarvam 105B Conversations or Gemini 3.8 Flash]
     G -->|Complete phrases| A[Bulbul v4 Flash]
     A --> W
@@ -39,11 +41,18 @@ FastAPI issues a two-minute microphone and subscription grant for a new room. Ke
 
 **Transcript** shows the current call. **Timing** separates browser connection and playback events from worker timings. The first worker audio frame precedes network delivery to the speaker. The speech estimate uses the larger of submitted and SDK-reported usage per service. It excludes text generation, credits and taxes. [Sarvam rates](https://www.sarvam.ai/api-pricing) and [Gemini rates](https://ai.google.dev/gemini-api/docs/pricing) can change.
 
+## Turn handling
+
+A final transcript ending in a partial PIN or digit group extends the usual 500 ms endpoint delay to 1.4 s. A completed six-digit sequence restores the ordinary delay. This is a timing heuristic, not PIN validation.
+
+[LiveKit](https://docs.livekit.io/agents/build/turns/) handles playout pauses, resumption and interruption. Short acknowledgements that start during the reply are filtered before turn commitment. The same words after a question are normal input and never authorize a write. A correction such as “haan ji, ruko” passes through. Speech detection can briefly pause playback before the words are known. Captions use synchronized output and the final transcript reflects LiveKit's estimate of played speech.
+
 ## Checks
 
 - `make check` runs lint, Python tests, TypeScript checks and a production build.
-- `make vad` compares a synthetic clip, quiet and paused variants, and silence.
+- `make vad` compares a synthetic clip, quiet and paused variants, silence and two generated noise samples.
 - With the matching launcher running, use a second terminal for `make test-call` or `make test-rehearsal`. Both use Chrome without provider keys.
+- With `make rehearsal` running, use `make test-interrupt` to replay overlapping synthetic audio, check partial history, redial in silence and force a local signalling reconnect. The stop measurement uses the browser audio clock from scheduled clip start to the last active remote sample window. Only VAD and transport are real in this replay. The recognizer and replies use fixtures.
 - `make test-live` consumes the live ticket and can incur charges. It sends one synthetic utterance through Chrome. The reported signal timing uses the scheduled end of the clip and the first detected remote audio energy. It cannot establish physical speaker latency.
 
 For an optional Cloud transport check, fill in the LiveKit variables and run `make cloud`. The prepared greeting uses a local worker and a [LiveKit Cloud room](https://livekit.io/pricing). This does not deploy the application.

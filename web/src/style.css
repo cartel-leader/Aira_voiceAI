@@ -83,3 +83,19 @@ small { color: #577184; line-height: 1.6 }
   .intro { max-width: 290px }
   .orb { width: min(68vw,32svh) }
 }
+.chat .orb { width: min(23svh, 56vw, 230px); margin-bottom: 4px }
+.chat h1 { font-size: clamp(32px, 5svh, 48px) }
+.chat .controls { margin: 22px 0 16px }
+.notice { color: #096f70; font-size: 13px; font-weight: 680; margin: 9px 0 0 }
+.captions { text-align: left; overflow-wrap: anywhere; line-height: 1.6 }
+.captions.compact {
+  max-width: 510px; margin: 18px auto 0; background: #ffffffb8;
+  border: 1px solid #dce9ed; padding: 14px 19px; border-radius: 20px;
+}
+.captions p { margin: 0; color: #233f50; font-size: 15px; display: flex; gap: 10px }
+.captions strong { color: #087870; font-size: 13px; min-width: 36px; padding-top: 2px }
+.captions p + p, .captions div + div { margin-top: 9px }
+.details p { font-size: 14px; margin: 6px 0 }
+.details section { margin: 16px 0; border-top: 1px solid #dae6eb }
+.details h3 { margin: 12px 0 }
+@media(max-height: 760px) { .chat .orb { width: min(17svh,160px) } }

@@ -1,7 +1,10 @@
 import { Room, RoomEvent, Track, createLocalAudioTrack, type LocalAudioTrack } from 'livekit-client'
 
+import { initial, receive, type Conversation, type Pipeline } from './events'
+
 export type CallState = {
   phase: 'idle' | 'connecting' | 'waiting' | 'reply' | 'done' | 'ended'
+  conversation: Conversation
   mic: boolean
   blocked: boolean
   message: string
@@ -10,9 +13,9 @@ export type CallState = {
   playingMs?: number
 }
 
-export const idle: CallState = { phase: 'idle', mic: false, blocked: false, caption: '', message: '' }
+export const idle: CallState = { conversation: initial, phase: 'idle', mic: false, blocked: false, caption: '', message: '' }
 
-export function startCall(update: (patch: Partial<CallState>) => void) {
+export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>) => void) {
   const start = performance.now()
   const room = new Room()
   const audio = document.createElement('audio')
@@ -20,6 +23,7 @@ export function startCall(update: (patch: Partial<CallState>) => void) {
   const controller = new AbortController()
   let mic: LocalAudioTrack | undefined
   let stopped = false
+  let conversation = initial
   let deadline = window.setTimeout(() => end('Connection timed out. Check the local services and try again.'), 30000)
   const elapsed = () => Math.round(performance.now() - start)
 
@@ -51,6 +55,20 @@ export function startCall(update: (patch: Partial<CallState>) => void) {
   room.on(RoomEvent.ParticipantDisconnected, () => end('Aira left the call.'))
   room.on(RoomEvent.DataReceived, (bytes, participant, _, topic) => {
     if (stopped || !participant?.isAgent) return
+    if (topic === 'aira.call' && pipeline !== 'check') {
+      const event = JSON.parse(new TextDecoder().decode(bytes))
+      if (event.kind === 'error') return end('A speech service failed. Check the worker terminal.')
+      if (event.kind === 'timeout') return end('The speech service took too long. Call stopped.')
+      if (event.kind === 'limit') return end('Session limit reached. Your transcript is available below.')
+      if (event.kind === 'ended') return end()
+      if (event.kind === 'ready') {
+        window.clearTimeout(deadline)
+        deadline = window.setTimeout(() => end('Call timed out.'), 80000)
+      }
+      conversation = receive(conversation, event)
+      update({ conversation })
+      return
+    }
     if (topic === 'aira.greeting') update({ caption: new TextDecoder().decode(bytes) })
     if (topic === 'aira.done') update({ phase: 'done' })
   })
@@ -58,6 +76,10 @@ export function startCall(update: (patch: Partial<CallState>) => void) {
     if (stopped || track.kind !== Track.Kind.Audio || !participant.isAgent) return
     audio.addEventListener('playing', () => {
       if (stopped) return
+      if (pipeline !== 'check') {
+        update({ playingMs: elapsed() })
+        return
+      }
       window.clearTimeout(deadline)
       deadline = window.setTimeout(() => end('The voice check has ended.'), 60000)
       update({ phase: 'reply', playingMs: elapsed() })
@@ -76,6 +98,7 @@ export function startCall(update: (patch: Partial<CallState>) => void) {
       const response = await fetch('/api/token', {
         method: 'POST', headers: { 'X-Aira-Call': 'start' }, signal: controller.signal,
       })
+      if (response.status === 429) return end('Live session already used. Restart the launcher to allow another.')
       if (!response.ok) throw Error()
       const { url, token } = await response.json()
       if (stopped) return

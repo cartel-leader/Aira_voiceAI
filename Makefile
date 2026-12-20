@@ -23,3 +23,10 @@ cloud: build
 
 test-call:
 	npm --prefix web run test:call
+
+.PHONY: rehearsal live
+rehearsal: build
+	$(PY) scripts/run.py --pipeline rehearsal
+
+live: build
+	$(PY) scripts/run.py --pipeline live

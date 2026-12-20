@@ -35,7 +35,15 @@ def config(cloud):
 def safe_logs(service, stream):
     # SDK logs can include JWTs, room IDs or local paths. Only emit known categories.
     for line in stream:
-        if "Attempted to drop unknown FFI handle" in line:
+        if "RESOURCE_EXHAUSTED" in line or "429 Too Many Requests" in line:
+            category = "provider quota or rate limit reached"
+        elif "UNAUTHENTICATED" in line or "401 Unauthorized" in line:
+            category = "provider credentials rejected"
+        elif "PERMISSION_DENIED" in line or "403 Forbidden" in line:
+            category = "provider access denied"
+        elif "INVALID_ARGUMENT" in line or "400 Bad Request" in line:
+            category = "provider configuration rejected"
+        elif "Attempted to drop unknown FFI handle" in line:
             category = "native SDK handle warning during cleanup"
         elif "address already in use" in line.lower():
             category = "port already in use"

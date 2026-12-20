@@ -49,3 +49,19 @@ def test_live_plugin_configuration_without_network(monkeypatch):
                 await model.aclose()
 
     asyncio.run(check())
+
+
+def test_flash_uses_supported_thinking_level(monkeypatch):
+    from livekit.plugins import google
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    monkeypatch.setenv("SARVAM_API_KEY", "fixture")
+    monkeypatch.setattr(google, "LLM", lambda **options: options)
+
+    async def validate():
+        models = live_models()
+        assert models["llm"]["thinking_config"]["thinking_level"] == "LOW"
+        await models["stt"].aclose()
+        await models["tts"].aclose()
+
+    asyncio.run(validate())

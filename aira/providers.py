@@ -28,7 +28,8 @@ def live_models():
             api_key=os.environ["GEMINI_API_KEY"],
             model=LLM_MODEL,
             max_output_tokens=192,
-            thinking_config={"thinking_level": "MINIMAL"},
+            # Gemini 3.8 Flash rejects MINIMAL even though the plugin accepts it.
+            thinking_config={"thinking_level": "LOW"},
         ),
         "tts": sarvam.TTS(
             api_key=sarvam_key,

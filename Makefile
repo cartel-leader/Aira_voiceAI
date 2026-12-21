@@ -44,3 +44,7 @@ vad:
 .PHONY: test-interrupt
 test-interrupt:
 	cd web && node test-conversation.mjs --interrupt
+
+.PHONY: demo-lab
+demo-lab:
+	$(PY) -m scripts.lab_demo

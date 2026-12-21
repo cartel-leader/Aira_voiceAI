@@ -25,7 +25,7 @@ function TurnMetrics({ turn }: { turn: Turn }) {
   </>
 }
 
-export function Details({ data, live }: { data: Conversation; live: boolean }) {
+export function Details({ data, live, connectedMs }: { data: Conversation; live: boolean; connectedMs?: number }) {
   const u = data.usage
   return <div className="details">
     <h3>{live ? 'Estimated usage' : 'Rehearsal · ₹0'}</h3>
@@ -33,8 +33,12 @@ export function Details({ data, live }: { data: Conversation; live: boolean }) {
       <p className="row">Speech input <strong>{u.seconds.toFixed(1)} s</strong></p>
       <p className="row">Speech output <strong>{u.chars} characters</strong></p>
       <p className="row">Model tokens (in / out)<strong>{u.input} / {u.output}</strong></p>
+      {connectedMs != null && connectedMs > 0 && <>
+        <p className="row">Joined to hangup<strong>{(connectedMs / 1000).toFixed(1)} s</strong></p>
+        {live && <p className="row">Speech / connected min<strong>₹{(u.speechInr * 60000 / connectedMs).toFixed(3)}</strong></p>}
+      </>}
       {live && <><p className="row">Speech estimate <strong>₹{u.speechInr.toFixed(3)}</strong></p>
-        <small>Before credits, taxes and text generation. Usage reports may lag.</small></>}
+        <small>Speech rates from 20 Dec 2026. Excludes credits, taxes, text generation and hosting. LiveKit runs locally. Usage reports may lag.</small></>}
     </>}
     {Object.entries(data.turns).map(([n, t]) => <section key={n}>
       <h3>Turn {n}</h3><TurnMetrics turn={t}/>

@@ -10,6 +10,7 @@ export type CallState = {
   message: string
   caption: string
   joinedMs?: number
+  connectedMs?: number
   playingMs?: number
 }
 
@@ -23,6 +24,7 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
   const controller = new AbortController()
   let mic: LocalAudioTrack | undefined
   let stopped = false
+  let joinedAt: number | undefined
   let conversation = initial
   let deadline = window.setTimeout(() => end('Connection timed out. Check the local services and try again.'), 30000)
   const elapsed = () => Math.round(performance.now() - start)
@@ -38,7 +40,8 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
     audio.remove()
     room.removeAllListeners()
     void room.disconnect()
-    update({ phase: 'ended', mic: false, blocked: false, message })
+    update({ phase: 'ended', mic: false, blocked: false, message,
+      connectedMs: joinedAt == null ? undefined : Math.round(performance.now() - joinedAt) })
   }
 
   async function play() {
@@ -118,6 +121,7 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
       if (stopped) return
       await room.connect(url, token)
       if (stopped) return room.disconnect()
+      joinedAt = performance.now()
       update({ joinedMs: elapsed(), phase: 'waiting' })
       await room.localParticipant.publishTrack(mic, { source: Track.Source.Microphone })
     } catch {

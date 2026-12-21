@@ -90,7 +90,7 @@ function App() {
         {panel === 'transcript' && chat && <><h3>{live ? 'Current call' : 'Sample conversation'}</h3><Captions data={conversation}/></>}
         {panel === 'transcript' && !chat && (caption ? <><h3><AudioLines/> Aira</h3><p>{caption}</p><small>Prepared greeting · Caller speech is not transcribed</small></> : <p>Aira’s greeting will appear here during the call.</p>)}
         {panel === 'timing' && <>
-          {chat && <Details data={conversation} live={live}/>}
+          {chat && <Details data={conversation} live={live} connectedMs={state.connectedMs}/>}
           <h3><Activity/> From Start call</h3>
           <p className="row">Room joined <strong>{state.joinedMs ? state.joinedMs + ' ms' : '—'}</strong></p>
           <p className="row">Browser playing event <strong>{state.playingMs ? state.playingMs + ' ms' : '—'}</strong></p>

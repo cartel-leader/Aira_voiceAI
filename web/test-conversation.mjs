@@ -156,6 +156,7 @@ try {
       const timing = await page.locator('dialog').innerText()
       console.log(timing)
       assert.match(timing,/Turn 1/)
+      assert.match(timing,/Joined to hangup\s*\d+\.\d s/)
       if (!live) assert.match(timing,/Audio began during text generation/)
       await button('Close').click()
       await page.setViewportSize({width:390,height:844})

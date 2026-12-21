@@ -267,6 +267,8 @@ class Desk:
             return str(exc)
 
     async def handle(self, raw, text, intent):
+        if contains(text, "atm", "otp", "bank", "password", "बैंक", "ओटीपी"):
+            return "Please use fictional postal details only. Never share private codes."
         if intent == "clarify":
             return HELP
         if intent == "catalog":

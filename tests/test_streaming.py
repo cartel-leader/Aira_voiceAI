@@ -139,6 +139,27 @@ def test_stale_work_cannot_reach_the_next_turn(monkeypatch):
     asyncio.run(run())
 
 
+def test_partial_readback_timeout_invalidates_playback(monkeypatch):
+    from aira.lab_voice import LabAgent
+
+    async def run():
+        events = []
+        agent = LabAgent(lambda name, **data: events.append(name))
+        epoch = agent.epoch
+
+        async def truncated(*args):
+            yield b"first frame"
+            raise TimeoutError
+
+        monkeypatch.setattr(agent, "speak", truncated)
+        frames = [frame async for frame in agent.tts_node(parts("read-back"), None)]
+        assert frames == [b"first frame"]
+        assert events == ["audio", "timeout"]
+        assert agent.epoch != epoch and agent.invalid
+
+    asyncio.run(run())
+
+
 def test_demo_pin_followup_does_not_invent_tests_or_call_model():
     from types import SimpleNamespace
 

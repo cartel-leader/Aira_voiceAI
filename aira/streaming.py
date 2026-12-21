@@ -227,6 +227,7 @@ class Receptionist(agents.Agent):
                     break
                 except TimeoutError:
                     if epoch == self.epoch:
+                        self.invalidate()
                         self.emit("timeout", stage="synthesis")
                     return
                 if epoch != self.epoch:

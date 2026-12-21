@@ -123,6 +123,12 @@ class LabAgent(Receptionist):
                     if self.hinglish
                     else "I'm Aira, an AI. Use fictional details only. "
                 )
+                if len(intro + answer) > MAX_CHARS:
+                    intro = (
+                        "Aira AI, सिर्फ demo। "
+                        if self.hinglish
+                        else "Aira AI, demo only. "
+                    )
                 answer = intro + answer
             if len(answer) > MAX_CHARS:
                 self.desk.pending = None
@@ -152,6 +158,20 @@ def spoken_hinglish(text):
         ("Demo visit booked.", "Demo booking हो गई।"),
         ("Demo visit cancelled.", "Demo booking cancel हो गई।"),
         ("Demo visit rescheduled.", "Demo booking बदल दी गई।"),
+        (
+            "Demo home collection is available there.",
+            "वहाँ demo home collection उपलब्ध है।",
+        ),
+        (
+            "That area is outside demo coverage.",
+            "वहाँ demo home collection उपलब्ध नहीं है।",
+        ),
+        ("Demo report is not ready yet.", "Demo report अभी तैयार नहीं है।"),
+        ("Demo report ready.", "Demo report तैयार है।"),
+        (
+            "Please say your six-digit demo booking reference and four-digit demo code.",
+            "छह अंकों का demo booking reference और चार अंकों का demo code बताइए।",
+        ),
     ):
         text = text.replace(source, target)
     return text

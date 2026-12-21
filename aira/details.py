@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from pydantic import Field
 
-from aira.lab import AREAS, Person, Test, Tool
+from aira.lab import AREAS, HOURS, Person, Test, Tool
 from aira.turns import words
 
 NUMBER_WORDS = (
@@ -109,6 +109,21 @@ ALIASES = {
 }
 NEGATE = ("nahi", "nahin", "नहीं", "नही", "instead", "हटाओ", "hatao", "remove")
 PEOPLE = {"self": "You", "mother": "Mother", "father": "Father"}
+UNSUPPORTED = (
+    "mri",
+    "एमआरआई",
+    "lft",
+    "kft",
+    "vitamin d",
+    "vitamin b12",
+    "x ray",
+    "xray",
+    "crp",
+    "tsh",
+    "t3",
+    "t4",
+    "thyroid antibody",
+)
 
 
 class Clarify(ValueError):
@@ -126,6 +141,9 @@ def parse_tests(text, previous: dict[Person, tuple[Test, ...]]):
     """Apply additions and explicit replacements only to the named person."""
     tokens = entities(text)
     result = dict(previous)
+    replace = contains(text, "replace", "change test", "test change", "test बदलो")
+    if replace and sum(token in CATALOG for token in tokens) != 1:
+        raise Clarify("Please say the old test, nahi, then the replacement test.")
     owner = None
     removed = False
     for i, token in enumerate(tokens):
@@ -143,6 +161,10 @@ def parse_tests(text, previous: dict[Person, tuple[Test, ...]]):
             )
         person = owner or next(iter(previous), "self")
         group = list(result.get(person, ()))
+        if replace:
+            if len(group) != 1:
+                raise Clarify("Please say exactly which test to replace.")
+            group.clear()
         if (i + 1 < len(tokens) and tokens[i + 1] in NEGATE) or (
             i and tokens[i - 1] in ("remove", "हटाओ")
         ):
@@ -225,6 +247,8 @@ def appointment_hour(raw: str):
             hours.add(int(value))
     if len(hours) > 1:
         raise Clarify("Please say one collection time.")
+    if hours and not hours.issubset(HOURS):
+        raise Clarify("Please choose 8, 9, 10 or 11 AM IST.")
     return next(iter(hours), None)
 
 
@@ -254,10 +278,7 @@ class Draft(Tool):
             "sugar",
             "शुगर",
             "diabetes",
-            "tsh",
-            "t3",
-            "t4",
-            "thyroid antibody",
+            *UNSUPPORTED,
         ):
             raise Clarify("Please clarify the exact demo test before we continue.")
         if contains(text, "sister", "brother", "wife", "husband", "बहन", "भाई", "पत्नी"):
@@ -301,8 +322,9 @@ class Draft(Tool):
 
 def catalog_answer(text: str) -> str:
     """The demo catalog is the only source for quoted prices or preparation."""
+    text = normalize(text)
     names = list(dict.fromkeys(token for token in entities(text) if token in CATALOG))
-    if not names:
+    if not names or contains(text, *UNSUPPORTED):
         return "I don't have verified details for that test. Would you like a demo callback?"
     if contains(text, "prep", "preparation", "fasting", "तैयारी", "फास्टिंग", "khali pet"):
         if len(names) != 1:

@@ -80,6 +80,8 @@ def test_time(phrase):
         "31/02/2030",
         "monday",
         "sister CBC",
+        "book my CBC and MRI",
+        "99 baje",
     ],
 )
 def test_do_not_guess(phrase):
@@ -93,3 +95,15 @@ def test_catalog_and_dates():
     assert "350 rupees, blood, 6 hours" in catalog_answer(normalize("CBC price?"))
     assert "demo order" in catalog_answer("thyroid preparation")
     assert "rupees" not in catalog_answer("MRI price")
+    assert "rupees" not in catalog_answer("CBC and LFT price")
+
+
+def test_replace_solo_test_but_clarify_multiple():
+    draft = Draft().revise("my CBC and mummy thyroid", TODAY)
+    assert draft.revise("replace mother test with HbA1c", TODAY).tests == {
+        "self": ("CBC",),
+        "mother": ("HbA1c",),
+    }
+    draft = draft.revise("mother CBC", TODAY)
+    with pytest.raises(Clarify):
+        draft.revise("replace mother test with HbA1c", TODAY)

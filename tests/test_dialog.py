@@ -121,11 +121,15 @@ def test_status_and_actions_are_verified(lab):
         assert "reference" in await call.respond("report status")
         assert "ready" not in await call.respond(f"{ref} code 1234")
         assert "not ready" in await call.respond(f"{ref} code 2468")
+        with sqlite3.connect(lab.path) as db:
+            db.execute("UPDATE bookings SET ready=1 WHERE ref=?", (ref,))
+        assert "report ready" in await call.respond(f"report {ref} code 2468")
         await call.respond("reschedule")
         await call.respond(f"{ref} code 2468")
         assert "11 AM" in await call.respond("11 baje")
         assert "rescheduled" in await call.respond("confirm", heard=hear(call))
         assert stored(lab)[0].hour == 11
+        assert "not ready" in await call.respond(f"report {ref} code 2468")
         assert "reference" in await call.respond("cancel booking")
         await call.respond(f"{ref} code 2468")
         assert stored(lab)
@@ -151,6 +155,7 @@ def test_ambiguous_correction_invalidates_confirmation(lab):
     async def run():
         call = desk(lab)
         assert "rupees" not in await call.respond("MRI price")
+        assert "1 1 0" not in await call.respond("repeat demo bank PIN 110001")
         assert "outside" in await call.respond("coverage 999999")
         await call.respond(START + " " + PIN)
         old = hear(call)

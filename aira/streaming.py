@@ -8,8 +8,9 @@ from time import perf_counter
 from livekit import agents
 from livekit.agents import llm, stt
 
+from aira.details import contains, demo_pin, digit_groups, normalize
 from aira.providers import MAX_CHARS, MAX_REPLIES, MODEL_TIMEOUT
-from aira.turns import TurnPolicy
+from aira.turns import ACKNOWLEDGEMENTS, TurnPolicy
 
 INSTRUCTIONS = """You are Aira, the AI receptionist for a fictional diagnostic lab.
 Introduce yourself once as Aira, an AI receptionist. Never solicit real details.
@@ -18,7 +19,8 @@ only tests named by the caller and ask what the caller wants to know. Use prior 
 resolve follow-ups. Do not repeat the introduction or generic reminders.
 Reply in the caller's Hindi, Indian English or Hinglish. Write Hindi in Devanagari and
 English words in Latin script. Preserve the caller's test names. Never add other tests.
-Recognize सीबीसी as CBC and एचबीएवनसी as HbA1c. Ask if unclear.
+Interpret spoken test abbreviations only when present in the conversation.
+If the caller just acknowledges, never infer a test request. Ask if unclear.
 Use at most two short spoken sentences, under 150 characters total. No markdown.
 You can clarify a test name or repeat what you heard. No lab data or tools are
 available. Never invent prices, availability, preparation, results or bookings.
@@ -67,6 +69,8 @@ class Receptionist(agents.Agent):
         super().__init__(instructions=INSTRUCTIONS)
         self.emit = emit
         self.turn = 0
+        self.postal = None
+        self.direct = None
         self.epoch = 0
         self.invalid = False
         self.generating = False
@@ -82,6 +86,32 @@ class Receptionist(agents.Agent):
         self.invalid = False
         self.epoch += 1
         self.first_audio = False
+
+        self.direct = None
+        if new_message is not None:
+            self.direct = self.postal_reply(new_message.text_content or "")
+
+    def postal_reply(self, raw):
+        """Only repeat a known fictional postal area, never an arbitrary code."""
+        text = normalize(raw)
+        if contains(text, "pin", "पिन", "pincode", "पिनकोड"):
+            if any(len(group) > 1 for group in digit_groups(text)) or not contains(
+                text, "repeat", "रिपीट", "phir", "फिर"
+            ):
+                self.postal = demo_pin(raw)
+            if contains(text, "bank", "atm", "otp", "बैंक", "ओटीपी"):
+                self.postal = None
+            if self.postal:
+                return (
+                    ("मैं Aira, AI receptionist हूँ। " if self.turn == 1 else "")
+                    + "आपका demo postal PIN "
+                    + " ".join(self.postal)
+                    + " है।"
+                )
+            return "Please use a fictional demo postal PIN only. Never share personal codes."
+        if self.postal and text in ACKNOWLEDGEMENTS:
+            return "जी, और क्या जानना चाहेंगे?"
+        return None
 
     async def stt_node(self, audio, model_settings):
         policy = TurnPolicy(self.session)
@@ -124,6 +154,10 @@ class Receptionist(agents.Agent):
         if self.invalid:
             return
         epoch = self.epoch
+        if self.direct:
+            yield self.direct
+            yield agents.FlushSentinel()
+            return
         started = perf_counter()
         self.generating = True
 

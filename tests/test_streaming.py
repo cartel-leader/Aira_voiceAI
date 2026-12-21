@@ -137,3 +137,24 @@ def test_stale_work_cannot_reach_the_next_turn(monkeypatch):
         assert not (asyncio.all_tasks() - {asyncio.current_task()})
 
     asyncio.run(run())
+
+
+def test_demo_pin_followup_does_not_invent_tests_or_call_model():
+    from types import SimpleNamespace
+
+    from aira.streaming import Receptionist
+
+    async def run():
+        agent = Receptionist(lambda *args, **kwargs: None)
+        for raw, expected in [
+            ("डेमो PIN 110 001 रिपीट करो।", "1 1 0 0 0 1"),
+            ("हाँ जी", "और क्या"),
+        ]:
+            await agent.on_user_turn_completed(None, SimpleNamespace(text_content=raw))
+            output = [part async for part in agent.llm_node(None, [], None)]
+            assert expected in output[0] and "CBC" not in output[0]
+        assert "1 1 0" in agent.postal_reply("PIN phir se repeat karo")
+        assert "1 1 0" not in agent.postal_reply("my bank pin is 110001")
+        assert "1 1 0" not in agent.postal_reply("bank demo pin 110001")
+
+    asyncio.run(run())

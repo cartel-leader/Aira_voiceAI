@@ -72,3 +72,10 @@ benchmark: build
 
 benchmark-fast:
 	$(PY) -m scripts.bench_report
+
+.PHONY: human-check benchmark-repair
+human-check:
+	$(PY) -m scripts.bench_audio --check-recordings
+
+benchmark-repair:
+	$(BENCH_TLS) $(PY) -m scripts.bench_audio --repair

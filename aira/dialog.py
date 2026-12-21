@@ -276,7 +276,13 @@ class Desk:
         if intent == "catalog":
             return catalog_answer(text)
         if intent == "coverage" or self.action == "coverage" and intent == "details":
-            pin = postal_pin(text)
+            try:
+                pin = postal_pin(text)
+            except Clarify:
+                if not self.action:
+                    self.action = "coverage"
+                self.last_pin = None
+                return "Please repeat the demo postal PIN in two groups of three digits."
             if not pin:
                 if not self.action:
                     self.action = "coverage"
@@ -349,8 +355,13 @@ class Desk:
             return "Please start the change again for that reference."
         updated = self.draft.revise(raw, today, repair=True)
         if self.action in {"book", "reschedule"} and updated.tests and not updated.pin:
+            repeated = self.draft.tests and not self.draft.pin and any(
+                len(group) >= 5 for group in digit_groups(text)
+            )
             self.draft = updated
             self.last_pin = None
+            if repeated:
+                return "Please repeat the demo postal PIN in two groups of three digits."
             return "Please give the six-digit demo postal PIN, one digit at a time."
         if (
             self.action in {"book", "reschedule"}

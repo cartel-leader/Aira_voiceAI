@@ -98,3 +98,54 @@ def test_stream_scores_final_segments_and_closes():
     model = Fake()
     assert asyncio.run(recognize(model, array("h", [0] * 321))) == "CBC ka price"
     assert model.closed and model.frames == 321
+
+
+def test_script_mapping_preserves_wrong_numbers():
+    from scripts.bench_audio import aligned_errors
+
+    assert aligned_errors("kal 8 baje CBC", "कल 8:00 बजे CBC")["count"] == 0
+    assert aligned_errors("kal 8 baje CBC", "कल 9:00 बजे CBC")["count"] == 1
+    assert aligned_errors("PIN 110001", "पिन 11001")["count"] == 1
+
+
+def test_local_recording_round_trip(monkeypatch, tmp_path):
+    import sounddevice
+
+    from scripts.bench_audio import human_rows, read
+
+    class Mic:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self, n):
+            return array("h", [5] * n).tobytes(), False
+
+    async def detect(model, samples):
+        assert len(samples) == 12 * 16000
+        return 1
+
+    monkeypatch.chdir(tmp_path)
+    answers = iter(["I CONSENT", "", "KEEP", "q"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    monkeypatch.setattr(sounddevice, "RawInputStream", lambda **kw: Mic())
+    monkeypatch.setattr("scripts.bench_audio.count_segments", detect)
+    record("dev")
+    assert len(read(next(tmp_path.glob("recordings/*/*.wav")))) == 192000
+    assert asyncio.run(human_rows(None))[0]["source"] == "family"
+
+
+def test_repair_requires_an_actual_prompt(tmp_path):
+    from dataclasses import replace
+
+    from scripts.bench_cases import CASES
+    from scripts.benchmark import replay
+
+    case = replace(CASES[0], suffix="01")
+    replies = {"pin": "one one zero zero zero one", "time": "10 baje"}
+    baseline = asyncio.run(replay(case, tmp_path / "first"))
+    fixed = asyncio.run(replay(case, tmp_path / "second", replies))
+    assert not baseline["ok"] and not baseline["writes"]
+    assert fixed["ok"] and fixed["repair_turns"] == ["pin"]

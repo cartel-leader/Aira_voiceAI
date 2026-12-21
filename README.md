@@ -94,6 +94,12 @@ For a separate metered comparison, `make benchmark-digits` replays only the deve
 
 After hangup, the timing panel measures time from room join to hangup, including reconnects. Live speech cost per connected minute divides the estimated speech charges by that duration. Model tokens are shown separately. Local hosting and LiveKit use no cloud minutes.
 
+### Clarification replay and microphone checks
+
+Run `make human-check` after `make record-prompts` to count speech segments across consenting local sessions. Wait for “Recording now”, read each line once and type `KEEP` only after capture stops. Each take lasts 12 seconds. The local check never transcribes the speaker. Use the separate metered `make lab` flow for an interactive microphone test.
+
+`make benchmark-repair` is a metered synthetic replay. It adds three separate scenarios and eight scripted clarification clips to the original thirteen. The worker consumes a clarification only when the dialogue requests that field. Compare `scripted_followups` with `with_repair` on the same transcripts. The old holdout has been inspected and is now a regression set. The fresh set is reported separately. The additional mapped edit count uses a small Hindi vocabulary and splits postal digits. Keep literal WER for comparison. Missing digits still count as errors.
+
 ## Checks
 
 - `make check` runs lint, Python tests, TypeScript checks and a production build.

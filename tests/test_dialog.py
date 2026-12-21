@@ -266,3 +266,18 @@ def test_pm_never_becomes_am_during_repair(lab):
         assert not stored(lab)
 
     asyncio.run(run())
+
+
+def test_incomplete_coverage_and_repeated_pin(lab):
+    async def run():
+        call = desk(lab)
+        assert "groups" in await call.respond("कवरेज पिन 40001")
+        assert "available" in await call.respond("400 001")
+        call = desk(lab)
+        await call.respond(START)
+        assert "groups" in await call.respond("40001")
+        assert not call.pending
+        assert "8 AM" in await call.respond("400 001")
+        assert not stored(lab)
+
+    asyncio.run(run())

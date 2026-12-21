@@ -20,10 +20,10 @@ from livekit.agents import APIError, stt
 from livekit.plugins import silero
 
 from aira.audio import generate
-from aira.details import normalize
+from aira.details import NUMBERS, normalize
 from aira.providers import STT_MODEL, session_options
 from aira.telemetry import STT_PER_MIN
-from scripts.bench_cases import CASES
+from scripts.bench_cases import CASES, DAY, Case
 from scripts.benchmark import metadata, rate, replay, save, summarize
 from scripts.vad_check import RATE, count_segments
 
@@ -106,6 +106,19 @@ async def audio_suite():
                         "segments": count,
                     }
                 )
+    human = await human_rows(model)
+    return {
+        "generator": "macOS Rishi 165 wpm, mono PCM16 16 kHz",
+        "generated_sources": len(CASES),
+        "augmented": len(rows) - len(CASES),
+        "human_clips": len(human),
+        "rows": rows + human,
+        "stt": None,
+        "seed": 42,
+    }
+
+
+async def human_rows(model):
     human = []
     for manifest in sorted(Path("recordings").glob("*/manifest.json")):
         session = json.loads(manifest.read_text())
@@ -124,15 +137,18 @@ async def audio_suite():
                     "segments": count,
                 }
             )
-    return {
-        "generator": "macOS Rishi 165 wpm, mono PCM16 16 kHz",
-        "generated_sources": len(CASES),
-        "augmented": len(rows) - len(CASES),
-        "human_clips": len(human),
-        "rows": rows + human,
-        "stt": None,
-        "seed": 42,
-    }
+    return human
+
+
+async def check_recordings():
+    rows = await human_rows(silero.VAD.load())
+    if not rows:
+        raise SystemExit("No consented clips found. Run make record-prompts first.")
+    for row in rows:
+        print(row["split"], row["source"], "speech segments", row["segments"])
+    print("Speech detected", sum(row["segments"] > 0 for row in rows), "of", len(rows))
+    print("Local detection only. No transcription or uploads.")
+    save({"run": metadata(), "rows": rows}, "human-vad")
 
 
 def record(split):
@@ -160,8 +176,14 @@ def record(split):
         if input("Enter to record 12 seconds, q to end: ").lower() == "q":
             break
         with sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16") as mic:
-            pcm, overflow = mic.read(RATE * 12)
-            data = bytes(pcm)
+            print("Recording now. Read the prompt once.", flush=True)
+            data = bytearray()
+            overflow = False
+            for _ in range(120):
+                pcm, missed = mic.read(RATE // 10)
+                data.extend(pcm)
+                overflow |= missed
+        print("Recording stopped.")
         if overflow or not any(data):
             print("Discarding empty or incomplete capture.")
             continue
@@ -198,6 +220,67 @@ async def recognize(model, samples):
     return " ".join(finals)
 
 
+# Secondary, deliberately limited vocabulary. Keep literal WER alongside it.
+SPELLINGS = {
+    "कल": "kal",
+    "सुबह": "subah",
+    "बजे": "baje",
+    "मेरा": "mera",
+    "मम्मी": "mummy",
+    "पापा": "papa",
+    "का": "ka",
+    "घर": "ghar",
+    "पे": "pe",
+    "और": "aur",
+    "नहीं": "nahi",
+    "नही": "nahi",
+    "थायरॉइड": "thyroid",
+    "थायराइड": "thyroid",
+    "पिन": "pin",
+    "बुक": "book",
+    "करो": "karo",
+    "रुको": "ruko",
+    "परसों": "parso",
+    "कवरेज": "coverage",
+    "डेमो": "demo",
+    "एड्रेस": "address",
+    "माय": "my",
+    "होम": "home",
+    "कलेक्शन": "collection",
+}
+
+
+def equivalent_words(text):
+    text = re.sub(r"(?<=\d):00(?!\d)", "", text)
+    tokens = normalize(text).replace("एच बी ए वन सी", "hba1c").split()
+    output = []
+    for token in tokens:
+        # Hindi 'do' can be a verb. Avoid collapsing it into a number.
+        word = SPELLINGS.get(token, token)
+        if word in {
+            "zero",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+            "eleven",
+        }:
+            word = NUMBERS[word]
+        output.extend(list(word) if word.isdecimal() and len(word) >= 3 else [word])
+    return output
+
+
+def aligned_errors(reference, hypothesis):
+    a, b = equivalent_words(reference), equivalent_words(hypothesis)
+    return rate(distance(a, b), len(a))
+
+
 def corpus(rows):
     scores = {}
     for key in ("wer", "cer"):
@@ -208,7 +291,18 @@ def corpus(rows):
 
 
 def speak_digits(text):
-    words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+    words = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+    ]
     return re.sub(
         r"\b(?:[0-9]{3}|[0-9]{6})\b",
         lambda match: " ".join(words[int(d)] for d in match[0]),
@@ -235,13 +329,71 @@ def prompts(suite, folder, digits=False):
             yield case, "edit", case.edit, synthetic(edited, folder)
 
 
-async def live(suite=False, digits=False):
+# Freeze additional prompts separately from the original ten.
+FRESH = (
+    Case(
+        "new_dad",
+        "Book my father thyroid tomorrow at nine PIN one one zero zero zero two",
+        700,
+        "",
+        ("110002", DAY, 9, {"father": ["Thyroid"]}),
+        confirmation="confirm",
+        split="holdout",
+    ),
+    Case(
+        "new_cost",
+        "Thyroid profile cost",
+        700,
+        "",
+        fact="Thyroid: 700 rupees, blood, 24 hours.",
+        split="holdout",
+    ),
+    Case(
+        "new_area",
+        "Coverage PIN four zero zero zero zero one",
+        700,
+        "",
+        fact="Demo home collection is available there.",
+        split="holdout",
+    ),
+)
+
+
+def extra_prompts(folder):
+    for case in FRESH:
+        yield case, "initial", case.utterance, synthetic(case, folder)
+    for case in (*CASES, *FRESH):
+        if case.name in {"pause", "new_area"}:
+            grouped = replace(
+                case, prefix="four zero zero", suffix="zero zero one", gap_ms=650
+            )
+            yield case, "grouped", grouped.utterance, synthetic(grouped, folder)
+    # Fixed caller responses. Only replay one if the desk requests that field.
+    for case in CASES:
+        if case.name not in {"date", "ack", "pause"}:
+            continue
+        pin, _, hour, _ = case.before
+        for field, answer in (
+            ("pin", speak_digits(pin)),
+            ("time", f"Morning {hour} baje"),
+        ):
+            yield (
+                case,
+                field,
+                answer,
+                synthetic(replace(case, prefix=answer, suffix=""), folder),
+            )
+
+
+async def live(suite=False, digits=False, repair=False):
     """Only generated probes. No microphone, LLM, speech synthesis or live writes."""
     from dotenv import dotenv_values
     from livekit.plugins import sarvam
 
     with TemporaryDirectory() as folder:
         clips = list(prompts(suite, Path(folder), digits))
+        if repair:
+            clips.extend(extra_prompts(Path(folder)))
     seconds = sum(len(pcm) for _, _, _, pcm in clips) / RATE
     estimate = seconds * STT_PER_MIN / 60
     if seconds > 120:
@@ -297,6 +449,7 @@ async def live(suite=False, digits=False):
                 row["failure"] = type(exc).__name__
                 break
             row.update(errors(reference, text))
+            row["mapped_edits"] = aligned_errors(reference, text)
             row["empty"] = not bool(text.strip())
             # Store only synthetic outputs in the private report for error analysis.
             row["transcript"] = text
@@ -308,13 +461,24 @@ async def live(suite=False, digits=False):
     result["attempted_inr"] = sum(r["seconds"] for r in rows) * STT_PER_MIN / 60
     result["scores"] = {}
     with TemporaryDirectory() as work:
-        for split in ("dev", "holdout"):
-            group = [r for r in rows if r["split"] == split and "wer" in r]
+        for split in ("dev", "holdout", "fresh"):
+            cases = (
+                FRESH if split == "fresh" else [c for c in CASES if c.split == split]
+            )
+            names = {c.name for c in cases}
+            group = [
+                r
+                for r in rows
+                if r["source"] in names
+                and r["turn"] in {"initial", "edit"}
+                and "wer" in r
+            ]
             if not group:
                 continue
             tasks = []
-            for case in CASES:
-                if case.split != split or (case.name, "initial") not in transcripts:
+            repaired = []
+            for case in cases:
+                if (case.name, "initial") not in transcripts:
                     continue
                 if case.edit and (case.name, "edit") not in transcripts:
                     continue
@@ -328,9 +492,23 @@ async def live(suite=False, digits=False):
                 if case.edit and not observed.edit:
                     task.update(after=False, ok=False)
                 tasks.append(task)
+                if repair:
+                    answers = {
+                        field: transcripts[case.name, field]
+                        for field in ("pin", "time", "grouped")
+                        if (case.name, field) in transcripts
+                    }
+                    second = await replay(
+                        observed, Path(work) / (case.name + "-retry"), answers
+                    )
+                    if case.edit and not observed.edit:
+                        second.update(after=False, ok=False)
+                    repaired.append(second)
             result["scores"][split] = corpus(group) | {
                 "scripted_followups": summarize(tasks)
             }
+            if repair:
+                result["scores"][split]["with_repair"] = summarize(repaired)
     result["corpus"] = corpus([r for r in rows if "wer" in r])
     save(result, "stt")
     if len(transcripts) != len(clips):
@@ -342,11 +520,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--record", choices=["dev", "holdout"])
+    mode.add_argument("--check-recordings", action="store_true")
     mode.add_argument("--live", action="store_true")
+    mode.add_argument("--repair", action="store_true")
     mode.add_argument("--suite", action="store_true")
     mode.add_argument("--digits", action="store_true")
     args = parser.parse_args()
     if args.record:
         record(args.record)
+    elif args.check_recordings:
+        asyncio.run(check_recordings())
     else:
-        asyncio.run(live(args.suite or args.digits, args.digits))
+        asyncio.run(
+            live(args.suite or args.digits or args.repair, args.digits, args.repair)
+        )

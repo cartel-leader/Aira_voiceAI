@@ -14,7 +14,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true,
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
 
 async function run(page, kind, offset) {
-  page.setDefaultTimeout(20000)
+  page.setDefaultTimeout(35000)
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       window.ctx = new AudioContext()

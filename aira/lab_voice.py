@@ -140,6 +140,10 @@ def spoken_hinglish(text):
     # Render the same validated fields without a second generative rewrite.
     for source, target in (
         (
+            "Please repeat the demo postal PIN in two groups of three digits.",
+            "Demo postal PIN तीन तीन अंक करके फिर से बोलिए।",
+        ),
+        (
             "Please give the six-digit demo postal PIN, one digit at a time.",
             "छह अंकों का demo postal PIN एक एक अंक बोलिए।",
         ),

@@ -63,7 +63,7 @@ def expected(snapshot):
     return {"pin": pin, "day": day, "hour": hour, "tests": tests}
 
 
-async def replay(case, path):
+async def replay(case, path, clarifications=None):
     lab = Lab(path)
     saved = []
     authorized = False
@@ -77,6 +77,16 @@ async def replay(case, path):
     desk = Desk(send, clock=lambda: NOW)
     reply = await desk.respond(case.utterance)
     row = {"id": case.name}
+    if clarifications:
+        row["repair_turns"] = []
+        for field, question in (
+            ("pin", "one digit at a time"),
+            ("grouped", "two groups of three"),
+            ("time", "time from 8 to 11"),
+        ):
+            if question in reply and field in clarifications:
+                row["repair_turns"].append(field)
+                reply = await desk.respond(clarifications[field])
     if case.fact:
         row["fact"] = reply == case.fact
     if case.before:

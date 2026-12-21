@@ -80,7 +80,9 @@ async def first_call(ctx: agents.JobContext):
         from aira.session import converse
 
         try:
-            await converse(ctx, live=pipeline == "live")
+            await converse(
+                ctx, live=pipeline == "live", lab=os.getenv("AIRA_LAB") == "1"
+            )
         finally:
             await ctx.room.disconnect()
             ctx.shutdown()

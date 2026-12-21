@@ -28,6 +28,7 @@ live_ticket = Lock()
 def status():
     return {
         "mode": os.environ.get("AIRA_MODE", "local"),
+        **({"lab": True} if os.getenv("AIRA_LAB") == "1" else {}),
         "llm": os.environ.get("AIRA_LLM", "sarvam"),
         "pipeline": os.environ.get("AIRA_PIPELINE", "check"),
     }

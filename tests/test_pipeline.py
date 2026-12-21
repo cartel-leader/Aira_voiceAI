@@ -142,3 +142,63 @@ def test_real_plugins_with_simulated_responses(monkeypatch):
                 await plugin.aclose()
 
     asyncio.run(run())
+
+
+def test_lab_voice_commits_only_after_playout(tmp_path):
+    from datetime import datetime
+
+    from livekit import rtc
+    from livekit.agents import llm
+
+    from aira.dialog import Desk
+    from aira.lab import IST, Lab
+    from aira.lab_voice import LabAgent
+    from aira.rehearsal import FixtureLLM
+
+    async def run():
+        lab = Lab(tmp_path / "demo.sqlite")
+        now = datetime(2030, 1, 1, 12, tzinfo=IST)
+        sent = []
+
+        async def send(command):
+            sent.append(command.kind)
+            return lab.run(command, now=now)
+
+        class LocalAgent(LabAgent):
+            async def speak(self, text, model_settings):
+                spoken.append("".join([part async for part in text]))
+                for _ in range(10):
+                    yield rtc.AudioFrame.create(24000, 1, 480)
+
+        spoken = []
+        agent = LocalAgent(lambda *a, **kw: None, Desk(send, clock=lambda: now))
+        session = agents.AgentSession(
+            llm=FixtureLLM(), tts_text_transforms=[], **session_options()
+        )
+        agent.bind(session)
+        session.output.audio = Sink()
+        try:
+            await session.start(agent=agent, record=False)
+
+            async def turn(text):
+                session.emit(
+                    "user_state_changed", SimpleNamespace(new_state="speaking")
+                )
+                msg = llm.ChatMessage(role="user", content=[text])
+                await agent.on_user_turn_completed(None, msg)
+                async with asyncio.timeout(5):
+                    await session.generate_reply(user_input=text)
+                await asyncio.sleep(0)
+
+            await turn("kal subah 8 baje mera CBC mummy thyroid book 110001")
+            assert agent.desk.played and sent == ["check"]
+            await turn("mummy thyroid nahi HbA1c 9 baje")
+            assert "9 AM" in spoken[-1] and "HbA1c" in spoken[-1]
+            assert sent == ["check", "check"]
+            await turn("confirm")
+            assert sent == ["check", "check", "apply"]
+            assert "booking हो गई" in spoken[-1]
+        finally:
+            await session.aclose()
+
+    asyncio.run(run())

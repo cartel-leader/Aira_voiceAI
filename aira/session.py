@@ -6,16 +6,17 @@ from contextlib import suppress
 from livekit import agents
 from livekit.plugins import silero
 
-from aira.providers import LIVE_SECONDS, MAX_REPLIES, live_models, session_options
+from aira.lab_voice import LAB_SECONDS, LabAgent
+from aira.providers import LIVE_SECONDS, live_models, session_options
 from aira.streaming import Receptionist
 from aira.telemetry import CallEvents, SyncedCaptions, usage_snapshot
 
 
-async def converse(ctx, live):
+async def converse(ctx, live, *, lab=False):
     events = CallEvents(ctx.room)
     if live:
         models = live_models()
-        agent = Receptionist(events.emit)
+        agent = LabAgent(events.emit) if lab else Receptionist(events.emit)
     else:
         from aira.rehearsal import FixtureLLM, FixtureSTT, RehearsalAgent
 
@@ -33,6 +34,9 @@ async def converse(ctx, live):
         **session_options(),
     )
     events.bind(session)
+    if lab:
+        agent.bind(session)
+    duration = LAB_SECONDS if lab else LIVE_SECONDS if live else 75
 
     def meter():
         events.emit("usage", **usage_snapshot(session.usage, agent, live))
@@ -41,16 +45,22 @@ async def converse(ctx, live):
     def update(ev):
         if ev.item.type == "message" and ev.item.role == "assistant":
             meter()
-            if agent.turn >= MAX_REPLIES:
+            if agent.turn >= agent.max_replies:
                 events.emit("limit")
 
     sender = asyncio.create_task(events.publish())
     try:
-        async with asyncio.timeout(LIVE_SECONDS if live else 75):
+        async with asyncio.timeout(duration):
             await session.start(
                 agent=agent,
                 room=ctx.room,
-                record=False,
+                record={
+                    "audio": False,
+                    "logs": False,
+                    "traces": False,
+                    "transcript": False,
+                    "redaction": True,
+                },
                 session_host=False,
                 room_options=agents.room_io.RoomOptions(
                     text_input=False,

@@ -15,7 +15,7 @@ export type CallState = {
 
 export const idle: CallState = { conversation: initial, phase: 'idle', mic: false, blocked: false, caption: '', message: '' }
 
-export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>) => void) {
+export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>) => void, lab = false) {
   const start = performance.now()
   const room = new Room()
   const audio = document.createElement('audio')
@@ -77,7 +77,7 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
       if (event.kind === 'ended') return end()
       if (event.kind === 'ready') {
         window.clearTimeout(deadline)
-        deadline = window.setTimeout(() => end('Call timed out.'), 80000)
+        deadline = window.setTimeout(() => end('Call timed out.'), lab ? 110000 : 80000)
       }
       conversation = receive(conversation, event)
       update({ conversation })

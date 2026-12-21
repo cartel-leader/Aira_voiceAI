@@ -69,10 +69,14 @@ def provider_keys(pipeline, llm="sarvam"):
     return {name: credentials[name].strip() for name in keys}
 
 
-def run(cloud, pipeline="check", llm="sarvam"):
+def run(cloud, pipeline="check", llm="sarvam", lab=False):
+    if lab and (cloud or pipeline != "live"):
+        raise SystemExit("Lab calls require a local live worker.")
     worker_keys = provider_keys(pipeline, llm)
     settings = config(cloud) | {"AIRA_PIPELINE": pipeline, "AIRA_LLM": llm}
-    settings["AIRA_WORKER_TOKEN"] = secrets.token_urlsafe(32)
+    if lab:
+        settings["AIRA_LAB"] = "1"
+        settings["AIRA_WORKER_TOKEN"] = secrets.token_urlsafe(32)
     children = []
     base = {
         k: v
@@ -180,6 +184,7 @@ rtc:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--lab", action="store_true")
     parser.add_argument("--cloud", action="store_true")
     parser.add_argument(
         "--pipeline", choices=("check", "rehearsal", "live"), default="check"
@@ -187,4 +192,4 @@ if __name__ == "__main__":
     parser.add_argument("--llm", choices=("sarvam", "gemini"), default="sarvam")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     args = parser.parse_args()
-    run(args.cloud, args.pipeline, args.llm)
+    run(args.cloud, args.pipeline, args.llm, args.lab)

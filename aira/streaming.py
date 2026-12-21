@@ -69,6 +69,7 @@ class Receptionist(agents.Agent):
         super().__init__(instructions=INSTRUCTIONS)
         self.emit = emit
         self.turn = 0
+        self.max_replies = MAX_REPLIES
         self.postal = None
         self.direct = None
         self.epoch = 0
@@ -79,7 +80,7 @@ class Receptionist(agents.Agent):
         self.characters = 0
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
-        if self.turn >= MAX_REPLIES:
+        if self.turn >= self.max_replies:
             self.emit("limit")
             raise agents.StopResponse()
         self.turn += 1

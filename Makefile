@@ -45,6 +45,9 @@ vad:
 test-interrupt:
 	cd web && node test-conversation.mjs --interrupt
 
-.PHONY: demo-lab
+.PHONY: lab demo-lab
+lab: build
+	$(PY) scripts/run.py --pipeline live --lab --llm $(or $(LLM),sarvam)
+
 demo-lab:
 	$(PY) -m scripts.lab_demo

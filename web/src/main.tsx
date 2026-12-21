@@ -13,6 +13,7 @@ const panels = { help: 'About this call', transcript: 'Transcript', timing: 'Cal
 
 function App() {
   const [pipeline, setPipeline] = useState<Pipeline>('check')
+  const [lab, setLab] = useState(false)
   const [gemini, setGemini] = useState(false)
   const [mode, setMode] = useState('')
   const [state, setState] = useState(idle)
@@ -28,10 +29,11 @@ function App() {
   const stage = speaking ? 'Aira is speaking' : conversation.status === 'thinking' ? 'Thinking…' :
     conversation.status === 'listening' ? 'Listening' : 'Joining…'
   const description = conversation.missed && conversation.status === 'listening' ? 'I missed that. Please repeat your question.' :
+    lab ? 'Fictional bookings only. Say confirm after the full read-back.' :
     live ? 'Speak in Hindi, English or Hinglish. Use fictional details only.' :
     'Speak a sentence to trigger a sample transcript and reply.'
   useEffect(() => {
-    fetch('/api/status').then(r => r.json()).then(s => { setGemini(s.llm === 'gemini'); setMode(s.mode); setPipeline(s.pipeline) }).catch(() => setMode('offline'))
+    fetch('/api/status').then(r => r.json()).then(s => { setLab(s.lab === true); setGemini(s.llm === 'gemini'); setMode(s.mode); setPipeline(s.pipeline) }).catch(() => setMode('offline'))
     const stop = () => session.current?.end()
     window.addEventListener('pagehide', stop)
     return () => { stop(); window.removeEventListener('pagehide', stop) }
@@ -39,7 +41,7 @@ function App() {
 
   function call() {
     setState({ ...idle, phase: 'connecting' })
-    session.current = startCall(pipeline, patch => setState(s => ({ ...s, ...patch })))
+    session.current = startCall(pipeline, patch => setState(s => ({ ...s, ...patch })), lab)
   }
 
   function show(key: keyof typeof panels) {
@@ -51,7 +53,7 @@ function App() {
     <header>
       <div className="brand"><AudioLines size={31} strokeWidth={2.6}/>Aira</div>
       <div className="tools">
-        <span className="badge"><i/>{chat ? live ? 'Live providers' : 'Rehearsal · ₹0' : mode === 'local' ? 'Local demo' : mode === 'cloud' ? 'Cloud demo' : mode || 'Starting'}</span>
+        <span className="badge"><i/>{chat ? lab ? 'Demo lab' : live ? 'Live providers' : 'Rehearsal · ₹0' : mode === 'local' ? 'Local demo' : mode === 'cloud' ? 'Cloud demo' : mode || 'Starting'}</span>
         <button className="icon" aria-label="About this call" onClick={() => show('help')}><CircleHelp/></button>
       </div>
     </header>
@@ -62,7 +64,7 @@ function App() {
       <p className="intro" role="status">{message || (blocked ? 'Allow audio to hear the greeting.' :
         chat ? description : active ? (!mic ? 'Allow microphone access to connect.' : phase === 'done' ? 'You can end the call or view the transcript.' : 'Voice check only. Use fictional details.') :
         'Test your mic and hear a sample greeting.')}</p>
-      {chat && <div className="notice">{live ? `${gemini ? 'Sarvam + Gemini' : 'Sarvam 105B'} · Metered · 2 replies or 45 seconds` : 'Simulated conversation · Real speech detection'}</div>}
+      {chat && <div className="notice">{live ? `${gemini ? 'Sarvam + Gemini' : 'Sarvam 105B'} · Metered · ${lab ? '6 replies or 100 seconds' : '2 replies or 45 seconds'}` : 'Simulated conversation · Real speech detection'}</div>}
       {chat && (active || conversation.usage) && <Captions data={conversation} compact/>}
       <div className="controls">
         {blocked && <button className="primary" onClick={() => session.current?.play()}><Volume2/>Play</button>}
@@ -81,7 +83,7 @@ function App() {
         {panel === 'help' && <>
           {chat ? <>
             <p>{live ? `Sarvam receives microphone audio and reply text. ${gemini ? 'Gemini' : 'Sarvam'} receives the transcript. Provider policies apply and usage may cost money.` : 'Silero detects speech on your Mac. Your words are not recognized. Both captions and the reply use fixed examples.'}</p>
-            <p>Aira is an AI demo for a fictional lab. Use fictional details only. No bookings or medical advice.</p>
+            <p>Aira is an AI demo for a fictional lab. Use fictional details only. {lab ? 'Demo changes persist on this Mac. No real visits, calls or medical advice. To check a booking, give its demo reference and the simulation code 2468.' : 'No bookings or medical advice.'}</p>
           </> : <><p>Aira is an AI receptionist for a fictional diagnostic lab. This voice check plays one prepared greeting after the worker receives microphone audio.</p>
           <p>{mode === 'local' ? 'Audio stays on this Mac.' : 'LiveKit Cloud relays your audio.'} Recording is off. Use fictional details only. Conversation and bookings are unavailable.</p></>}
         </>}

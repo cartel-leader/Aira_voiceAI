@@ -51,3 +51,10 @@ lab: build
 
 demo-lab:
 	$(PY) -m scripts.lab_demo
+
+.PHONY: benchmark-live record-prompts
+benchmark-live:
+	$(PY) -m scripts.bench_audio --live
+
+record-prompts:
+	$(PY) -m scripts.bench_audio --record $(or $(SPLIT),dev)

@@ -28,6 +28,12 @@ NUMBERS = {name: str(i) for i, names in enumerate(NUMBER_WORDS) for name in name
 
 def normalize(text: str) -> str:
     text = "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
+    # Only split a glued test/time pair when the time has an explicit unit.
+    text = re.sub(
+        r"(?i)\b(hba1c|cbc|thyroid)(?=\d{1,2}(?:[:.]00)?\s*(?:बजे|baje|am|pm))",
+        r"\1 ",
+        text,
+    )
     return " ".join(words(text))
 
 
@@ -92,7 +98,19 @@ CATALOG: dict[Test, Fact] = {
     ),
 }
 ALIASES = {
-    "self": ("mera", "meri", "mere", "my", "me", "myself", "मेरा", "मेरी", "मेरे", "मुझे"),
+    "self": (
+        "mera",
+        "meri",
+        "mere",
+        "my",
+        "माय",
+        "me",
+        "myself",
+        "मेरा",
+        "मेरी",
+        "मेरे",
+        "मुझे",
+    ),
     "mother": ("mom", "mum", "mother", "mummy", "maa", "मम्मी", "माँ", "मां", "माता"),
     "father": ("dad", "father", "papa", "पापा", "पिता"),
     "CBC": ("cbc", "c b c", "सीबीसी", "सी बी सी", "complete blood count"),
@@ -268,7 +286,7 @@ class Draft(Tool):
     hour: int | None = None
     tests: dict[Person, tuple[Test, ...]] = Field(default_factory=dict)
 
-    def revise(self, raw: str, today: date):
+    def revise(self, raw: str, today: date, *, repair=False):
         text = normalize(raw)
         if contains(
             text,
@@ -296,16 +314,34 @@ class Draft(Tool):
         ):
             raise Clarify("Please say today, tomorrow or an exact date.")
         day = appointment_day(raw, today)
-        hour = appointment_hour(raw)
-        # Do not read a numeric date as a PIN.
-        pin = postal_pin(
-            normalize(re.sub(r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}", " ", raw))
-        )
+        try:
+            hour = appointment_hour(raw)
+        except Clarify:
+            if not repair:
+                raise
+            # Retain independently validated fields, never infer an AM time from PM.
+            hour = None
+        else:
+            if hour is None:
+                hour = self.hour
+        clean = re.sub(r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}", " ", raw)
+        # Remove explicit times before grouping adjacent postal digits.
+        clean = re.sub(r"(?i)\b\d{1,2}:\d{2}\b", " ", clean)
+        digits = normalize(clean)
+        try:
+            tail = re.split(
+                r"(?:^| )(?:pin|पिन|pincode|पिनकोड)(?: code| कोड)? ", digits
+            )[-1]
+            sequence = "".join(NUMBERS.get(g, g) for g in tail.split())
+            if repair and sequence.isdecimal() and len(sequence) > 6:
+                raise Clarify("Repeat the six digits.")
+            pin = postal_pin(digits) or self.pin
+        except Clarify:
+            if not repair:
+                raise
+            pin = None
         return Draft(
-            pin=pin or self.pin,
-            day=day or self.day,
-            hour=self.hour if hour is None else hour,
-            tests=parse_tests(text, self.tests),
+            pin=pin, day=day or self.day, hour=hour, tests=parse_tests(text, self.tests)
         )
 
     def missing(self):

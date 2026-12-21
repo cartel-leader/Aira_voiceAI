@@ -268,7 +268,9 @@ class Desk:
 
     async def handle(self, raw, text, intent):
         if contains(text, "atm", "otp", "bank", "password", "बैंक", "ओटीपी"):
-            return "Please use fictional postal details only. Never share private codes."
+            return (
+                "Please use fictional postal details only. Never share private codes."
+            )
         if intent == "clarify":
             return HELP
         if intent == "catalog":
@@ -345,7 +347,20 @@ class Desk:
         ):
             self.clear()
             return "Please start the change again for that reference."
-        updated = self.draft.revise(raw, today)
+        updated = self.draft.revise(raw, today, repair=True)
+        if self.action in {"book", "reschedule"} and updated.tests and not updated.pin:
+            self.draft = updated
+            self.last_pin = None
+            return "Please give the six-digit demo postal PIN, one digit at a time."
+        if (
+            self.action in {"book", "reschedule"}
+            and updated.tests
+            and updated.day
+            and updated.hour is None
+        ):
+            self.draft = updated
+            return "Please give the time from 8 to 11 AM IST."
+
         if updated == self.draft and not contains(
             text, "repeat", "दोहराओ", "रिपीट", "book", "बुक"
         ):

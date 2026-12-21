@@ -235,3 +235,34 @@ def test_negation_and_same_turn_yes_cannot_save(lab):
         assert not stored(lab)
 
     asyncio.run(run())
+
+
+def test_repair_preserves_fields_and_revokes_old_summary(lab):
+    async def run():
+        call = desk(lab)
+        await call.respond(START + " " + PIN)
+        old = hear(call)
+        assert "digit" in await call.respond("PIN 11001")
+        assert call.draft.hour == 8 and call.draft.pin is None
+        await call.respond("confirm", heard=old)
+        assert not stored(lab)
+        assert "8 AM" in await call.respond("one one zero zero zero two")
+        await call.respond("मम्मी का थायरॉइड नहीं HBA1C11 बजे")
+        assert call.pending.change.visit.hour == 11
+        assert call.draft.tests == {"self": ("CBC",), "mother": ("HbA1c",)}
+        assert not stored(lab)
+
+    asyncio.run(run())
+
+
+def test_pm_never_becomes_am_during_repair(lab):
+    async def run():
+        call = desk(lab)
+        await call.respond("बुक माय CBC tomorrow at 10:00 PM 002")
+        assert call.draft.hour is None and call.draft.pin is None
+        assert "time" in await call.respond("110002")
+        assert not call.pending
+        assert "10 AM" in await call.respond("10 baje")
+        assert not stored(lab)
+
+    asyncio.run(run())

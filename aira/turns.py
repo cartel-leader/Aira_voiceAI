@@ -67,6 +67,13 @@ def endpoint_delay(text):
     if count >= 6:
         return NORMAL_DELAY
     joined = " ".join(tokens)
+    if (
+        tokens
+        and tokens[-1] in {"thyroid", "थायरॉइड", "थायराइड", "cbc", "hba1c"}
+        and ({"book", "बुक", "collection", "कलेक्शन"} & set(tokens))
+        and not any(t.isdecimal() for t in tokens)
+    ):
+        return 0.9
     # A lone Hindi "do" may be a verb, e.g. "cancel kar do".
     if count >= 2 or (count and tokens[-1].isdecimal()):
         return DIGIT_DELAY

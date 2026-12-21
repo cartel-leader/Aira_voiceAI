@@ -67,7 +67,7 @@ def session_options():
             "preemptive_generation": {"enabled": False},
             "interruption": {
                 "mode": "vad",
-                "min_duration": 0.096,
+                "min_duration": 0.064,
                 "resume_false_interruption": True,
                 "false_interruption_timeout": 0.65,
             },

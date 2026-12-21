@@ -7,9 +7,11 @@ import logging
 import math
 import os
 import random
+import re
 import wave
 from array import array
 from contextlib import aclosing
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -22,7 +24,7 @@ from aira.details import normalize
 from aira.providers import STT_MODEL, session_options
 from aira.telemetry import STT_PER_MIN
 from scripts.bench_cases import CASES
-from scripts.benchmark import metadata, rate, save
+from scripts.benchmark import metadata, rate, replay, save, summarize
 from scripts.vad_check import RATE, count_segments
 
 
@@ -196,19 +198,57 @@ async def recognize(model, samples):
     return " ".join(finals)
 
 
-async def live():
-    """One generated clip only. No microphone, LLM, TTS or lab requests."""
-    import aiohttp
+def corpus(rows):
+    scores = {}
+    for key in ("wer", "cer"):
+        scores[key] = rate(
+            sum(r[key]["count"] for r in rows), sum(r[key]["n"] for r in rows)
+        )
+    return scores
+
+
+def speak_digits(text):
+    words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+    return re.sub(
+        r"\b(?:[0-9]{3}|[0-9]{6})\b",
+        lambda match: " ".join(words[int(d)] for d in match[0]),
+        text,
+    )
+
+
+def prompts(suite, folder, digits=False):
+    for case in CASES:
+        if digits:
+            # Development only. Keep the original string as the scoring label.
+            if case.split != "dev" or speak_digits(case.utterance) == case.utterance:
+                continue
+            spoken = replace(
+                case, prefix=speak_digits(case.prefix), suffix=speak_digits(case.suffix)
+            )
+        else:
+            spoken = case
+        if not suite and case.name != "quote":
+            continue
+        yield case, "initial", case.utterance, synthetic(spoken, folder)
+        if case.edit:
+            edited = replace(case, prefix=case.edit, suffix="")
+            yield case, "edit", case.edit, synthetic(edited, folder)
+
+
+async def live(suite=False, digits=False):
+    """Only generated probes. No microphone, LLM, speech synthesis or live writes."""
     from dotenv import dotenv_values
     from livekit.plugins import sarvam
 
-    case = next(c for c in CASES if c.name == "quote")
     with TemporaryDirectory() as folder:
-        samples = synthetic(case, Path(folder))
-    seconds = len(samples) / RATE
+        clips = list(prompts(suite, Path(folder), digits))
+    seconds = sum(len(pcm) for _, _, _, pcm in clips) / RATE
     estimate = seconds * STT_PER_MIN / 60
+    if seconds > 120:
+        raise SystemExit("Generated audio exceeds the two-minute limit.")
     print(
-        f"One synthetic clip, {seconds:.2f}s, INR {estimate:.4f} speech estimate at 2026-12-20 rates."
+        f"{len(clips)} synthetic clips, {seconds:.2f}s, INR {estimate:.4f} duration estimate at 2026-12-22 rates.",
+        flush=True,
     )
     if (
         input("Check current rates and free balance. Type USE FREE CREDITS to send: ")
@@ -219,40 +259,82 @@ async def live():
     if not key:
         raise SystemExit("Missing SARVAM_API_KEY")
     logging.disable(logging.CRITICAL)
+    rows = []
     result = {
         "run": metadata(),
-        "source": case.name,
         "kind": "generated",
         "model": STT_MODEL,
-        "seconds": seconds,
-        "estimated_inr": estimate,
+        "digit_by_digit": digits,
+        "language": "hi-IN",
+        "mode": "codemix",
+        "sample_rate": RATE,
+        "rate_inr_min": STT_PER_MIN,
+        "rate_date": "2026-12-22",
+        "planned_seconds": seconds,
+        "planned_inr": estimate,
+        "rows": rows,
     }
-    async with aiohttp.ClientSession() as http:
-        model = sarvam.STT(
-            api_key=key,
-            model=STT_MODEL,
-            language="hi-IN",
-            mode="codemix",
-            http_session=http,
-            flush_signal=True,
-        )
-        try:
-            text = await recognize(model, samples)
-            result.update(errors(case.utterance, text))
-            result["empty"] = not bool(text.strip())
-        except (
-            TimeoutError,
-            APIError,
-            aiohttp.ClientError,
-            OSError,
-            ValueError,
-        ) as exc:
-            result["failure"] = type(exc).__name__
-        finally:
-            await model.aclose()
+    model = sarvam.STT(
+        api_key=key,
+        model=STT_MODEL,
+        language="hi-IN",
+        mode="codemix",
+        flush_signal=True,
+    )
+    transcripts = {}
+    try:
+        for case, turn, reference, samples in clips:
+            row = {
+                "source": case.name,
+                "turn": turn,
+                "split": case.split,
+                "seconds": len(samples) / RATE,
+            }
+            rows.append(row)
+            try:
+                text = await recognize(model, samples)
+            except (TimeoutError, APIError, OSError, ValueError, RuntimeError) as exc:
+                row["failure"] = type(exc).__name__
+                break
+            row.update(errors(reference, text))
+            row["empty"] = not bool(text.strip())
+            # Store only synthetic outputs in the private report for error analysis.
+            row["transcript"] = text
+            transcripts[case.name, turn] = text
+            print(case.name, turn, "scored", flush=True)
+    finally:
+        await model.aclose()
+    result["completed"] = len(transcripts)
+    result["attempted_inr"] = sum(r["seconds"] for r in rows) * STT_PER_MIN / 60
+    result["scores"] = {}
+    with TemporaryDirectory() as work:
+        for split in ("dev", "holdout"):
+            group = [r for r in rows if r["split"] == split and "wer" in r]
+            if not group:
+                continue
+            tasks = []
+            for case in CASES:
+                if case.split != split or (case.name, "initial") not in transcripts:
+                    continue
+                if case.edit and (case.name, "edit") not in transcripts:
+                    continue
+                observed = replace(
+                    case,
+                    prefix=transcripts[case.name, "initial"],
+                    suffix="",
+                    edit=transcripts.get((case.name, "edit"), ""),
+                )
+                task = await replay(observed, Path(work) / case.name)
+                if case.edit and not observed.edit:
+                    task.update(after=False, ok=False)
+                tasks.append(task)
+            result["scores"][split] = corpus(group) | {
+                "scripted_followups": summarize(tasks)
+            }
+    result["corpus"] = corpus([r for r in rows if "wer" in r])
     save(result, "stt")
-    if "failure" in result or result.get("empty"):
-        raise SystemExit("No transcript. Check the private report before any retry.")
+    if len(transcripts) != len(clips):
+        raise SystemExit("Stopped on stream failure. Inspect the private report.")
 
 
 if __name__ == "__main__":
@@ -261,8 +343,10 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--record", choices=["dev", "holdout"])
     mode.add_argument("--live", action="store_true")
+    mode.add_argument("--suite", action="store_true")
+    mode.add_argument("--digits", action="store_true")
     args = parser.parse_args()
     if args.record:
         record(args.record)
     else:
-        asyncio.run(live())
+        asyncio.run(live(args.suite or args.digits, args.digits))

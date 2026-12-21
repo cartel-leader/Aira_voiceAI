@@ -69,6 +69,31 @@ A final transcript ending in a partial PIN or digit group extends the usual 500 
 
 [LiveKit](https://docs.livekit.io/agents/build/turns/) handles playout pauses, resumption and interruption. Short acknowledgements that start during the reply are filtered before turn commitment. The same words after a question are normal input and never authorize a write. A correction such as “haan ji, ruko” passes through. Speech detection can briefly pause playback before the words are known. Captions use synchronized output and the final transcript reflects LiveKit's estimate of played speech.
 
+## Voice evaluation
+
+Stop other Aira launchers first. After setup, run `make benchmark` with Chrome installed. It starts its own loopback rehearsal, sends generated audio through LiveKit and shuts down both launchers. `make benchmark-fast` skips Chrome. Both run without provider credentials. Local JSON and Markdown reports in `reports/` include per-case outcomes, failures, revision and versions.
+
+```mermaid
+flowchart LR
+    Cases[Ten labelled scenarios] --> Text[Reference transcript and gap]
+    Text --> Desk[Dialogue and disposable SQLite]
+    Text --> End[Fixed and number-aware endpointing]
+    Cases --> Audio[Generated speech and noise variants]
+    Audio --> VAD[Silero segments]
+    Clips[Separate scripted overlap clips] --> Chrome[Chrome and LiveKit rehearsal]
+    Chrome --> Timing[Received audio windows]
+    Audio -. Optional clean clips .-> STT[Saaras and transcript scoring]
+```
+
+- Eight development and two held-out scenarios are defined in `scripts/bench_cases.py`. Splits follow the source, including corrections and variants. Treat these small samples as regression checks. The transcript replay compares normalized drafts and actual stored visits. The gap experiment uses scripted pauses, independent of audio detection.
+- VAD counts speech segments on generated speech, reduced volume and two simulated noise conditions. To contribute your own voice locally, run `make record-prompts` or `make record-prompts SPLIT=holdout`. Choose one split per speaker. Read only the provided fictional prompts. Consent and explicit retention are required. Delete the session directory under `recordings/` to withdraw. Only the local VAD check reads these clips.
+- The browser compares the SDK default interruption duration with 96 ms at two offsets per probe. Real VAD and transport use scripted recognition, replies and PCM. An acknowledgement that resumes and finishes counts as preserved. The same browser audio clock measures the last active caller sample to first received reply and the scheduled interruption onset to the last active reply window. These are signal proxies. Percentiles use nearest rank. Missed stops and invalid trials are separate.
+- **Metered, optional.** Check [Sarvam pricing](https://www.sarvam.ai/api-pricing) and available credits before `make benchmark-live` (one generated prompt) or `make benchmark-stt` (ten prompts plus three corrections). Each asks before sending, caps generated input at two minutes and uses the Sarvam key from `.env`. No recorded mic clips are sent. Transcripts are scored against the source text and passed to isolated dialogue tests with scripted confirmations. WER and CER use pooled edit counts after case, decimal digit and punctuation normalization. CER excludes spaces. Roman and Devanagari differences count as edits. Generated pronunciation can differ from the script.
+
+For a separate metered comparison, `make benchmark-digits` replays only the development cases with numeric postal groups. It renders each postal digit as a separate English word and retains the original scoring labels. Compare task outcomes on matching source IDs. Unchanged corrections are also synthesized again, so provider variation may affect a pair.
+
+After hangup, the timing panel measures time from room join to hangup, including reconnects. Live speech cost per connected minute divides the estimated speech charges by that duration. Model tokens are shown separately. Local hosting and LiveKit use no cloud minutes.
+
 ## Checks
 
 - `make check` runs lint, Python tests, TypeScript checks and a production build.

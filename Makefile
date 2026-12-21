@@ -52,9 +52,16 @@ lab: build
 demo-lab:
 	$(PY) -m scripts.lab_demo
 
-.PHONY: benchmark-live record-prompts
+.PHONY: benchmark-live benchmark-stt benchmark-digits record-prompts
+BENCH_TLS = SSL_CERT_FILE="$${SSL_CERT_FILE:-$$($(PY) -m certifi)}"
 benchmark-live:
-	$(PY) -m scripts.bench_audio --live
+	$(BENCH_TLS) $(PY) -m scripts.bench_audio --live
+
+benchmark-stt:
+	$(BENCH_TLS) $(PY) -m scripts.bench_audio --suite
+
+benchmark-digits:
+	$(BENCH_TLS) $(PY) -m scripts.bench_audio --digits
 
 record-prompts:
 	$(PY) -m scripts.bench_audio --record $(or $(SPLIT),dev)

@@ -41,3 +41,21 @@ def test_reference_replay_uses_isolated_labs():
         assert all(
             r["writes"] == 0 for r in tasks["rows"] if r["id"] in ("early", "ack")
         )
+
+
+def test_report_separates_proxy_from_unmeasured_stt():
+    from scripts.bench_report import summary, verdict
+
+    data = asyncio.run(offline())
+    data["audio"] = {
+        "generator": "fixture",
+        "generated_sources": 0,
+        "augmented": 0,
+        "human_clips": 0,
+        "rows": [],
+    }
+    text = summary(data)
+    assert "holdout | 2/2" in text
+    assert "Speech recognition is unmeasured" in text
+    assert verdict(250, 250) == "miss"
+    assert verdict(None, 250) == "unmeasured"

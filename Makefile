@@ -58,3 +58,10 @@ benchmark-live:
 
 record-prompts:
 	$(PY) -m scripts.bench_audio --record $(or $(SPLIT),dev)
+
+.PHONY: benchmark benchmark-fast
+benchmark: build
+	$(PY) -m scripts.bench_report --browser
+
+benchmark-fast:
+	$(PY) -m scripts.bench_report

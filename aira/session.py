@@ -1,6 +1,7 @@
 """One LiveKit Agents session owns microphone input, turn detection and playout."""
 
 import asyncio
+import os
 from contextlib import suppress
 
 from livekit import agents
@@ -24,6 +25,9 @@ async def converse(ctx, live, *, lab=False):
         agent = RehearsalAgent(events.emit)
 
     vad = silero.VAD.load()
+    options = session_options()
+    if not live and os.getenv("AIRA_REPLAY") == "default":
+        del options["turn_handling"]["interruption"]["min_duration"]
     session = agents.AgentSession(
         **models,
         vad=vad,
@@ -31,7 +35,7 @@ async def converse(ctx, live, *, lab=False):
         aec_warmup_duration=0.2,
         transcription_timeout=8.0,
         tts_text_transforms=[],
-        **session_options(),
+        **options,
     )
     events.bind(session)
     if lab:

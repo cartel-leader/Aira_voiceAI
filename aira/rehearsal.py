@@ -1,6 +1,7 @@
 """Deterministic, key-free fixtures. Only speech activity detection is real."""
 
 import asyncio
+import os
 from pathlib import Path
 
 from livekit.agents import llm, stt
@@ -23,9 +24,15 @@ class FixtureSTT(stt.STT):
 
     async def _recognize_impl(self, buffer, **kwargs):
         # LiveKit's built-in StreamAdapter calls this after a Silero speech segment.
+        text = SAMPLE
+        if os.getenv("AIRA_REPLAY"):
+            # The only short clip in the controlled replay is the acknowledgement.
+            frames = buffer if isinstance(buffer, list) else [buffer]
+            if sum(frame.duration for frame in frames) < 2.2:
+                text = "haan ji"
         return stt.SpeechEvent(
             type=stt.SpeechEventType.FINAL_TRANSCRIPT,
-            alternatives=[stt.SpeechData(language="hi-IN", text=SAMPLE)],
+            alternatives=[stt.SpeechData(language="hi-IN", text=text)],
         )
 
 

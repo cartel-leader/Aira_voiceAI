@@ -1,7 +1,10 @@
-"""Only the signaling credentials pass through this API. Media stays in LiveKit."""
+"""Room credentials and private demo tools. Media stays in LiveKit."""
 
 import os
+import secrets
+import sqlite3
 from datetime import timedelta
+from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
@@ -11,6 +14,7 @@ from livekit import api
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from aira import AGENT_NAME
+from aira.lab import Lab, Request, Result
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -61,6 +65,20 @@ def issue_token(response: Response, x_aira_call: str = Header(default="")):
     )
     response.headers["Cache-Control"] = "no-store"
     return {"url": os.environ["LIVEKIT_URL"], "token": token}
+
+
+@app.post("/internal/lab")
+def lab_action(
+    tool: Request, response: Response, x_aira_worker: str = Header(default="")
+) -> Result:
+    expected = os.getenv("AIRA_WORKER_TOKEN")
+    if not expected or not secrets.compare_digest(expected, x_aira_worker):
+        raise HTTPException(403, "Worker access required")
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return Lab(Path(".local/lab.sqlite")).run(tool)
+    except (sqlite3.Error, OSError, ValueError):
+        raise HTTPException(503, "Lab temporarily unavailable") from None
 
 
 if os.path.isdir("web/dist"):

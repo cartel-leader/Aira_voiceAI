@@ -72,6 +72,7 @@ def provider_keys(pipeline, llm="sarvam"):
 def run(cloud, pipeline="check", llm="sarvam"):
     worker_keys = provider_keys(pipeline, llm)
     settings = config(cloud) | {"AIRA_PIPELINE": pipeline, "AIRA_LLM": llm}
+    settings["AIRA_WORKER_TOKEN"] = secrets.token_urlsafe(32)
     children = []
     base = {
         k: v

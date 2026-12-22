@@ -1,5 +1,5 @@
 PY = .venv/bin/python
-.PHONY: setup check build run cloud test-call
+.PHONY: setup check build run test-call
 
 MODE ?= rehearsal
 .PHONY: demo
@@ -23,9 +23,6 @@ build:
 
 run: build
 	$(PY) scripts/run.py
-
-cloud: build
-	$(PY) scripts/run.py --cloud
 
 test-call:
 	npm --prefix web run test:call

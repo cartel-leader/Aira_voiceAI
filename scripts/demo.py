@@ -85,7 +85,7 @@ def demo(mode):
             "\n2 / Voice rehearsal · real speech detection, sample replies", flush=True
         )
         print("Try saying 'CBC aur HbA1c ke baare mein bataiye.'", flush=True)
-    run(False, "live" if live else "rehearsal", lab=live, on_ready=open_page)
+    run("live" if live else "rehearsal", lab=live, on_ready=open_page)
 
 
 if __name__ == "__main__":

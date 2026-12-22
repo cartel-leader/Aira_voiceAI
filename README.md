@@ -112,7 +112,6 @@ Sarvam receives microphone audio and synthesis text. Ambiguous requests can send
 | `make demo-lab` | Run only the terminal booking replay. |
 | `make live` | Metered open conversation with Sarvam, two replies or 45 seconds. |
 | `make lab` | Start the metered lab directly after setup. |
-| `make cloud` | Optional Cloud transport check with a local worker and greeting. Requires LiveKit credentials and can consume cloud minutes. |
 
 For the direct live launchers, set `GEMINI_API_KEY` and append `LLM=gemini` to use Gemini for text generation. Sarvam continues to handle speech. The default model is Sarvam 105B Conversations. Each open conversation reply has a 192-token generation budget and 180-character speech limit.
 

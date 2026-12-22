@@ -9,7 +9,7 @@ from scripts.run import config
 
 @pytest.fixture
 def local(monkeypatch):
-    settings = config(False)
+    settings = config()
     for name, value in settings.items():
         monkeypatch.setenv(name, value)
     return TestClient(app, base_url="http://127.0.0.1"), settings
@@ -79,11 +79,9 @@ def test_local_ignores_cloud(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("LIVEKIT_URL", "wss://cloud.example")
     (tmp_path / ".env").write_text("LIVEKIT_URL=wss://cloud.example")
-    first = config(False)
+    first = config()
     assert first["LIVEKIT_URL"] == "ws://127.0.0.1:7880"
-    assert first["LIVEKIT_API_SECRET"] != config(False)["LIVEKIT_API_SECRET"]
-    with pytest.raises(SystemExit):
-        config(True)
+    assert first["LIVEKIT_API_SECRET"] != config()["LIVEKIT_API_SECRET"]
 
 
 def test_diagnostics_do_not_forward_identifiers(capsys):

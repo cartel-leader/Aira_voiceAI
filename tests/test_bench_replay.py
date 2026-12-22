@@ -25,9 +25,9 @@ def test_scripted_ack_only_in_replay(monkeypatch):
 
 def test_bad_replay_mode_cannot_start_providers():
     with pytest.raises(SystemExit):
-        run(False, "live", replay="default")
+        run("live", replay="default")
     with pytest.raises(SystemExit):
-        run(True, "rehearsal", replay="tuned")
+        run("check", replay="tuned")
 
 
 def test_misses_and_failed_runs_stay_visible():

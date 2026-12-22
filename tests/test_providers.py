@@ -22,7 +22,7 @@ def test_ordinary_runs_never_read_keys(monkeypatch, tmp_path):
 
 
 def test_single_live_ticket(monkeypatch):
-    for name, value in config(False).items():
+    for name, value in config().items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("AIRA_PIPELINE", "live")
     monkeypatch.setattr(api, "live_ticket", Lock())

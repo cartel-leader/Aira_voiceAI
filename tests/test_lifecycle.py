@@ -13,7 +13,7 @@ from scripts.run import config, stop_services
 
 
 def test_concurrent_starts_and_rolling_expiry(monkeypatch):
-    for name, value in config(False).items():
+    for name, value in config().items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("AIRA_PIPELINE", "rehearsal")
     clock = Mock(return_value=10)

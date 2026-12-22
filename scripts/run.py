@@ -1,4 +1,4 @@
-"""Run one loopback stack, or explicitly opt into a Cloud room with local worker."""
+"""Run the local LiveKit stack."""
 
 import argparse
 import os
@@ -14,23 +14,13 @@ from urllib.request import urlopen
 from dotenv import dotenv_values
 
 
-def config(cloud):
-    if not cloud:
-        return {
-            "AIRA_MODE": "local",
-            "LIVEKIT_URL": "ws://127.0.0.1:7880",
-            "LIVEKIT_API_KEY": secrets.token_hex(10),
-            "LIVEKIT_API_SECRET": secrets.token_hex(32),
-        }
-    credentials = dotenv_values(".env", interpolate=False)
-    names = ("LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "LIVEKIT_URL")
-    if not all(credentials.get(name) for name in names) or not credentials[
-        "LIVEKIT_URL"
-    ].startswith("wss://"):
-        raise SystemExit(
-            "Cloud requires a wss:// URL and both LiveKit credentials in .env"
-        )
-    return dict(AIRA_MODE="cloud", **{name: credentials[name] for name in names})
+def config():
+    return {
+        "AIRA_MODE": "local",
+        "LIVEKIT_URL": "ws://127.0.0.1:7880",
+        "LIVEKIT_API_KEY": secrets.token_hex(10),
+        "LIVEKIT_API_SECRET": secrets.token_hex(32),
+    }
 
 
 def safe_logs(service, stream):
@@ -85,13 +75,13 @@ def stop_services(children):
             child.wait()
 
 
-def run(cloud, pipeline="check", llm="sarvam", lab=False, replay=None, *, on_ready=None):
-    if replay and (pipeline != "rehearsal" or cloud):
+def run(pipeline="check", llm="sarvam", lab=False, replay=None, *, on_ready=None):
+    if replay and pipeline != "rehearsal":
         raise SystemExit("Replay requires the local rehearsal pipeline.")
-    if lab and (cloud or pipeline != "live"):
+    if lab and pipeline != "live":
         raise SystemExit("Lab calls require a local live worker.")
     worker_keys = provider_keys(pipeline, llm)
-    settings = config(cloud) | {"AIRA_PIPELINE": pipeline, "AIRA_LLM": llm}
+    settings = config() | {"AIRA_PIPELINE": pipeline, "AIRA_LLM": llm}
     if replay:
         settings["AIRA_REPLAY"] = replay
     if lab:
@@ -135,20 +125,19 @@ def run(cloud, pipeline="check", llm="sarvam", lab=False, replay=None, *, on_rea
         raise SystemExit("Local service startup timed out.")
 
     try:
-        if not cloud:
-            launch(
-                [
-                    ".local/livekit/1.14.1/bin/livekit-server",
-                    "--bind",
-                    "127.0.0.1",
-                    "--node-ip",
-                    "127.0.0.1",
-                    "--udp-port",
-                    "7882",
-                ],
-                {
-                    "LIVEKIT_KEYS": f"{settings['LIVEKIT_API_KEY']}: {settings['LIVEKIT_API_SECRET']}",
-                    "LIVEKIT_CONFIG": """logging:
+        launch(
+            [
+                ".local/livekit/1.14.1/bin/livekit-server",
+                "--bind",
+                "127.0.0.1",
+                "--node-ip",
+                "127.0.0.1",
+                "--udp-port",
+                "7882",
+            ],
+            {
+                "LIVEKIT_KEYS": f"{settings['LIVEKIT_API_KEY']}: {settings['LIVEKIT_API_SECRET']}",
+                "LIVEKIT_CONFIG": """logging:
   level: error
 rtc:
   use_external_ip: false
@@ -157,9 +146,9 @@ rtc:
   interfaces:
     includes: [lo0]
 """,
-                },
-            )
-            ready("http://127.0.0.1:7880/")
+            },
+        )
+        ready("http://127.0.0.1:7880/")
         launch(
             [sys.executable, "-m", "aira.worker", "start", "--log-level", "error"],
             settings | worker_keys,
@@ -201,11 +190,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--lab", action="store_true")
     parser.add_argument("--replay", choices=("default", "tuned"))
-    parser.add_argument("--cloud", action="store_true")
     parser.add_argument(
         "--pipeline", choices=("check", "rehearsal", "live"), default="check"
     )
     parser.add_argument("--llm", choices=("sarvam", "gemini"), default="sarvam")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     args = parser.parse_args()
-    run(args.cloud, args.pipeline, args.llm, args.lab, args.replay)
+    run(args.pipeline, args.llm, args.lab, args.replay)

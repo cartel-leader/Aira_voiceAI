@@ -33,9 +33,6 @@ def test_private_artifacts_stay_ignored():
 def test_example_contains_only_placeholders():
     values = dotenv_values(Path(".env.example"), interpolate=False)
     expected = {
-        "LIVEKIT_URL": "wss://your-project.livekit.cloud",
-        "LIVEKIT_API_KEY": "",
-        "LIVEKIT_API_SECRET": "",
         "SARVAM_API_KEY": "",
         "GEMINI_API_KEY": "",
     }

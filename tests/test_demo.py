@@ -23,7 +23,7 @@ def test_demo_stays_local_even_with_credentials(launcher, monkeypatch):
         [demo.sys.executable, "-m", "scripts.lab_demo"], check=True
     )
     launcher.run.assert_called_once_with(
-        False, "rehearsal", lab=False, on_ready=demo.open_page
+        "rehearsal", lab=False, on_ready=demo.open_page
     )
 
 
@@ -49,9 +49,7 @@ def test_lab_only_after_opt_in(launcher, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda _: "LIVE")
     demo.demo("lab")
     launcher.replay.assert_not_called()
-    launcher.run.assert_called_once_with(
-        False, "live", lab=True, on_ready=demo.open_page
-    )
+    launcher.run.assert_called_once_with("live", lab=True, on_ready=demo.open_page)
 
 
 def test_headless_launcher_prints_url(monkeypatch, capsys):

@@ -85,13 +85,19 @@ try {
   await button('Call again').click()
   await page.getByText(/Could not connect/).waitFor()
   assert.ok(await page.evaluate(() => window.microphones.every(t => t.readyState === 'ended')))
+  await page.route('**/api/token', route => route.fulfill({
+    status: 429, headers: { 'Retry-After': '12' },
+  }))
+  await button('Call again').click()
+  await page.getByText('Too many calls. Try again in 12 seconds.').waitFor()
+  assert.ok(await page.evaluate(() => window.microphones.every(t => t.readyState === 'ended')))
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError') }
   })
   await button('Call again').click()
   await page.getByText(/Microphone unavailable/).waitFor()
   assert.deepEqual(errors, [])
-  console.log('PASS: greeting, caption, timing, hangup, second call, mid-playback cleanup, token failure, mic denial')
+  console.log('PASS: greeting, caption, timing, hangup, second call, mid-playback cleanup, token failure, rate limit, mic denial')
 } finally {
   await browser.close()
 }

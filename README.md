@@ -109,3 +109,20 @@ Run `make human-check` after `make record-prompts` to count speech segments acro
 - `make test-live` consumes the live ticket and can incur charges. It sends one synthetic utterance through Chrome. The reported signal timing uses the scheduled end of the clip and the first detected remote audio energy. It cannot establish physical speaker latency.
 
 For an optional Cloud transport check, fill in the LiveKit variables and run `make cloud`. The prepared greeting uses a local worker and a [LiveKit Cloud room](https://livekit.io/pricing). This does not deploy the application.
+
+## Operating limits and verification
+
+The token endpoint allows eight starts in a rolling 60 seconds per launcher for checks and rehearsals. A rejected start returns HTTP 429 with a retry delay. Live and lab launchers retain the stricter one-ticket rule. These counters reset on restart and are local to one process. The worker allows 20 seconds to connect. Once connected, conversation deadlines are 75 seconds in rehearsal, 45 in live and 100 in lab mode. Token expiry only governs joining a room.
+
+Ctrl+C or SIGTERM stops the local stack in reverse startup order. The launcher allows each service eight seconds to exit before terminating a stuck process group. Session teardown has separate limits for sending pending events and closing SDK resources. A call ending does not undo a committed booking.
+
+GitHub Actions installs locked dependencies on Linux and runs `make check` and `make demo-lab` with no provider keys. The tests include repository privacy checks, mocked timeouts, concurrent requests and a disposable lab. Dependency installation needs network access. Apple speech fixtures and Chrome calls run separately on a Mac. To reproduce the browser checks, use a fresh clone and run `make setup`, `make check` and `make run`. In a second terminal run `make test-call`. Stop the launcher before switching to `make rehearsal` and `make test-rehearsal`.
+
+## Hosting checklist
+
+This prototype runs on loopback. A hosted installation needs the following changes before accepting callers.
+
+1. Serve the production files from `web/dist` over HTTPS. Route only the status and token endpoints through the same origin. Require authentication, explicit trusted hosts and shared usage limits before issuing room grants. Keep service credentials outside the browser bundle.
+2. Keep FastAPI on a single instance with persistent storage for the demo SQLite database. Replace the public demo verification code. Replace the worker's loopback lab URL with a private authenticated HTTPS endpoint. Restrict that route to the worker and provision the same worker secret at both services.
+3. Package the Python 3.12 worker from a clean checkout with its locked dependencies and model assets. Configure the worker health listener for its host, configure live mode and supply credentials through the host's secrets manager. Replace the local single-use admission flag with a shared admission policy. Preserve the dispatch name `aira-check`. Follow the [LiveKit build guide](https://docs.livekit.io/deploy/agents/builds/) and [deployment quickstart](https://docs.livekit.io/deploy/agents/quickstart/). Never upload a development directory containing local data.
+4. Verify health and dispatch on an isolated project. Check microphone permission, transcript, correction, one confirmed synthetic row, rejection of duplicate requests, timeout, hangup and redacted logs. Review consent, retention, spend limits and rollback before enabling wider access.

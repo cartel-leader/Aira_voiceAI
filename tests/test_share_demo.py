@@ -1,3 +1,4 @@
+from pathlib import Path
 from threading import Lock
 
 import httpx
@@ -47,7 +48,7 @@ def test_reject_cloudflare_login_or_unexpected_page(status):
         httpx.Client(transport=httpx.MockTransport(login)) as client,
         pytest.raises(SystemExit, match="Link closed"),
     ):
-        share_demo.verified_entry(client, "invite.example.org")
+        share_demo.public_check(client, "invite.example.org")
 
 
 def test_public_probe_requires_a_locked_api():
@@ -65,10 +66,10 @@ def test_public_probe_requires_a_locked_api():
 
     with httpx.Client(transport=httpx.MockTransport(tunnel)) as client:
         host = "invite.example.org"
-        assert not share_demo.verified_entry(client, host)
-        assert share_demo.verified_entry(client, host)
+        assert share_demo.public_check(client, host) == "code page HTTP 503"
+        assert share_demo.public_check(client, host) is None
         with pytest.raises(SystemExit, match="Missing access protection"):
-            share_demo.verified_entry(client, host)
+            share_demo.public_check(client, host)
 
 
 @pytest.fixture
@@ -133,30 +134,108 @@ def test_invitation_expires_even_after_unlock(gated, monkeypatch):
     assert gated.get("/api/status").status_code == 410
 
 
-def test_dns_retry_preserves_invitation_hostname():
-    from aira.invite import FORM
+@pytest.mark.parametrize(
+    "connected,reason,phone,expected",
+    [
+        (True, "DNS or connection error", False, None),
+        (True, "DNS or connection error", True, False),
+        (True, "network error (ConnectTimeout)", True, False),
+        (True, "code page HTTP 502", True, None),
+        (False, "DNS or connection error", True, None),
+        (False, None, False, True),
+    ],
+)
+def test_registered_tunnel_alone_does_not_verify_public_access(
+    monkeypatch, connected, reason, phone, expected
+):
+    from threading import Event
+    from types import SimpleNamespace
 
-    host = "invite.trycloudflare.com"
+    registered = Event()
+    if connected:
+        registered.set()
+    clock = iter([0, 1, 2, 30])
+    monkeypatch.setattr(
+        share_demo,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda _: None),
+    )
+    monkeypatch.setattr(share_demo, "check_entry", lambda *a, **kw: None)
+    monkeypatch.setattr(share_demo, "public_check", lambda *a: reason)
+    args = (None, [], "http://localhost", "invite.example.org", registered, phone)
+    if expected is None:
+        with pytest.raises(share_demo.StartupFailure):
+            share_demo.verify_startup(*args)
+    else:
+        assert share_demo.verify_startup(*args) is expected
 
-    def tunnel(request):
-        if request.url.host == host:
-            raise httpx.ConnectError("DNS unavailable")
-        if request.url.host == "cloudflare-dns.com":
-            assert request.url.params["name"] == host
-            return httpx.Response(
-                200,
-                json={
-                    "Answer": [
-                        {"type": 1, "data": "127.0.0.1"},
-                        {"type": 1, "data": "1.1.1.1"},
-                    ]
-                },
-            )
-        assert request.url.host == "1.1.1.1"
-        assert request.headers["Host"] == request.extensions["sni_hostname"] == host
-        if request.url.path == "/":
-            return httpx.Response(200, text=FORM)
-        return httpx.Response(401, text="Invitation required.")
 
-    with httpx.Client(transport=httpx.MockTransport(tunnel)) as client:
-        assert share_demo.verified_entry(client, host)
+def test_retries_are_bounded_before_display(monkeypatch):
+    attempts = []
+
+    def launch(settings, phone_fallback):
+        attempts.append(settings.copy())
+        settings["used"] = True
+        raise share_demo.StartupFailure("offline")
+
+    monkeypatch.setattr(share_demo, "config", lambda _: {})
+    monkeypatch.setattr(share_demo, "TUNNEL", Path(__file__))
+    monkeypatch.setattr(share_demo, "invite", lambda: None)
+    monkeypatch.setattr(share_demo, "launch", launch)
+    with pytest.raises(SystemExit, match="Demo closed"):
+        share_demo.share()
+    assert attempts == [{}, {}, {}]
+
+
+def test_retry_stops_on_first_verified_link(monkeypatch):
+    attempts = []
+
+    def launch(settings, phone_fallback):
+        attempts.append(phone_fallback)
+        if len(attempts) == 1:
+            raise share_demo.StartupFailure("DNS lookup pending")
+
+    monkeypatch.setattr(share_demo, "config", lambda _: {})
+    monkeypatch.setattr(share_demo, "TUNNEL", Path(__file__))
+    monkeypatch.setattr(share_demo, "invite", lambda: None)
+    monkeypatch.setattr(share_demo, "launch", launch)
+    share_demo.share()
+    assert attempts == [False, True]
+
+
+def test_certificate_error_closes_invitation():
+    import ssl
+
+    def rejected(request):
+        raise httpx.ConnectError("TLS") from ssl.SSLCertVerificationError()
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(rejected)) as client,
+        pytest.raises(SystemExit, match="certificate"),
+    ):
+        share_demo.public_check(client, "invite.example.org")
+
+
+def test_phone_check_reports_reachability_without_authorizing(capsys):
+    from aira.invite import PHONE_READY, InviteGate
+
+    gate = InviteGate(api.app, "localhost", "0012345678", phone_check="sample")
+    client = TestClient(gate, base_url="https://localhost")
+    for path in ("/", "/?check=wrong"):
+        assert client.get(path).status_code == 200
+    assert not capsys.readouterr().out
+    for _ in range(2):
+        response = client.get("/?check=sample")
+        assert "0012345678" not in response.text and not response.cookies
+    assert capsys.readouterr().out.splitlines() == [PHONE_READY]
+    assert client.post("/api/token").status_code == 401
+
+
+def test_disconnected_phone_never_displays_code(capsys):
+    from threading import Event
+
+    with pytest.raises(SystemExit, match="expired"):
+        share_demo.show_invitation(
+            "invite.example.org", "0012345678", False, "sample", Event(), [], 0
+        )
+    assert "0012345678" not in capsys.readouterr().out

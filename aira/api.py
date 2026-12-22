@@ -26,7 +26,10 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 share_host = os.getenv("AIRA_SHARE_HOST")
 if share_host:
     app.add_middleware(
-        InviteGate, host=share_host, code=os.environ.pop("AIRA_SHARE_CODE")
+        InviteGate,
+        host=share_host,
+        code=os.environ.pop("AIRA_SHARE_CODE"),
+        phone_check=os.environ.pop("AIRA_PHONE_CHECK", None),
     )
 app.add_middleware(
     TrustedHostMiddleware,

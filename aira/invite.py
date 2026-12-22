@@ -9,6 +9,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 COOKIE = "__Host-aira"
 LIFETIME = 600
+PHONE_READY = "AIRA_INVITE_PAGE_REQUESTED"
 FORM = """<!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -44,12 +45,13 @@ def prompt(message, status=200):
 
 
 class InviteGate(BaseHTTPMiddleware):
-    def __init__(self, app, host, code):
+    def __init__(self, app, host, code, phone_check=None):
         super().__init__(app)
         if not re.fullmatch(r"[0-9]{10}", code):
             raise ValueError("Missing or invalid host code")
         self.origin = f"https://{host}"
         self.code = code
+        self.phone_check = phone_check
         self.attempts = 5
         self.session = None
         self.expires = monotonic() + LIFETIME
@@ -67,6 +69,14 @@ class InviteGate(BaseHTTPMiddleware):
             response.headers["Cache-Control"] = "private, no-store"
             return response
         if request.method == "GET" and request.url.path == "/":
+            # Only signal that a separate browser reached the form. The invitation
+            # code and the session cookie are still required exactly as before.
+            if (
+                self.phone_check
+                and request.query_params.get("check") == self.phone_check
+            ):
+                self.phone_check = None
+                print(PHONE_READY, flush=True)
             return prompt("Enter the one-time code from your host.")
         if request.method != "POST" or request.url.path != "/unlock":
             return Response("Invitation required.", 401)

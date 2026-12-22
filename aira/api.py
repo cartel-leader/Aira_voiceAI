@@ -19,10 +19,19 @@ from livekit import api
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from aira import AGENT_NAME, HOSTED_AGENT_NAME
+from aira.invite import InviteGate
 from aira.lab import Lab, Request, Result
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 share_host = os.getenv("AIRA_SHARE_HOST")
+if share_host:
+    access = os.getenv("AIRA_SHARE_ACCESS")
+    if access == "code":
+        app.add_middleware(
+            InviteGate, host=share_host, code=os.environ.pop("AIRA_SHARE_CODE")
+        )
+    elif access != "email":
+        raise RuntimeError("Choose an invitation method before starting the demo.")
 app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=[share_host] if share_host else ["127.0.0.1", "localhost"],

@@ -2,6 +2,7 @@
 
 import os
 import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 from threading import Thread
 from urllib.request import Request, urlopen
 
+from aira.invite import LIFETIME
 from scripts.run import config, safe_logs, stop_services
 
 TUNNEL = Path(".local/cli/cloudflared")
@@ -22,10 +24,18 @@ EMAIL = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 def invite():
     if not sys.stdin.isatty():
         raise SystemExit("Run from an interactive terminal.")
-    email = input("Allow one email address for this demo: ").strip()
-    if not EMAIL.fullmatch(email):
+    email = input("Type CODE for a host code or enter one invited email: ").strip()
+    if email == "CODE":
+        email = None
+        print(
+            "Anyone with the link can see the code form. Only the first browser with the code can enter."
+        )
+        print("Give the code separately to the intended guest. No email verification.")
+    elif not EMAIL.fullmatch(email):
         raise SystemExit("One exact email address required.")
-    print("Temporary HTTPS link for 10 minutes. Cloudflare handles email verification.")
+    else:
+        print("Use this exact email in the same browser for Cloudflare verification.")
+    print("Temporary HTTPS link for 10 minutes.")
     print("One ticket. LiveKit Cloud and Sarvam receive audio. Credits may be used.")
     if input("Type SHARE to start: ").strip() != "SHARE":
         raise SystemExit("Cancelled.")
@@ -48,6 +58,13 @@ def share():
     if not TUNNEL.is_file():
         raise SystemExit("Install cloudflared with --allowed-mail in .local/cli.")
     email = invite()
+    if email is None:
+        code = f"{secrets.randbelow(10**10):010d}"
+        settings.update(AIRA_SHARE_ACCESS="code", AIRA_SHARE_CODE=code)
+        access_args = []
+    else:
+        settings["AIRA_SHARE_ACCESS"] = "email"
+        access_args = ["--allowed-mail", email]
     base = {
         k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ
     }
@@ -63,8 +80,7 @@ def share():
                     "--no-autoupdate",
                     "--url",
                     url,
-                    "--allowed-mail",
-                    email,
+                    *access_args,
                 ],
                 env=base,
                 start_new_session=True,
@@ -89,6 +105,7 @@ def share():
                 AIRA_PIPELINE="live",
                 AIRA_LAB="1",
             )
+            deadline = time.monotonic() + LIFETIME
             listener.listen()
             app = subprocess.Popen(
                 [
@@ -117,8 +134,10 @@ def share():
             def ready():
                 try:
                     with urlopen(
-                        Request(url + "/api/status", headers={"Host": host}), timeout=1
+                        Request(url + "/", headers={"Host": host}), timeout=1
                     ) as r:
+                        if email is None:
+                            return b'action="/unlock"' in r.read()
                         return r.status == 200
                 except OSError:
                     return False
@@ -128,7 +147,10 @@ def share():
                 f"Private invitation: https://{host}\nEnd the call first, then Ctrl+C to close the link.",
                 flush=True,
             )
-            deadline = time.monotonic() + 600
+            if email is None:
+                print(f"One-time code (share separately): {code}", flush=True)
+            else:
+                print("Forbidden after email verification? Stop and restart with CODE.")
             while time.monotonic() < deadline and all(
                 p.poll() is None for p in children
             ):

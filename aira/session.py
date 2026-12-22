@@ -15,11 +15,11 @@ from aira.telemetry import CallEvents, SyncedCaptions, usage_snapshot
 REHEARSAL_SECONDS = 75
 
 
-async def converse(ctx, live, *, lab=False):
+async def converse(ctx, live, *, lab=False, desk=None):
     events = CallEvents(ctx.room)
     if live:
         models = live_models()
-        agent = LabAgent(events.emit) if lab else Receptionist(events.emit)
+        agent = LabAgent(events.emit, desk=desk) if lab else Receptionist(events.emit)
     else:
         from aira.rehearsal import FixtureLLM, FixtureSTT, RehearsalAgent
 

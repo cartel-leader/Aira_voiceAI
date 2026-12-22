@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!.dockerignore
+!pyproject.toml
+!uv.lock
+!aira/
+!aira/*.py
+aira/**/__pycache__/
+aira/**/*.pyc

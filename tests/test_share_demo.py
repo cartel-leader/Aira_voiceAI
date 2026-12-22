@@ -1,5 +1,6 @@
 from threading import Lock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from livekit.api import TokenVerifier
@@ -28,29 +29,46 @@ def test_shared_ticket(monkeypatch):
     assert client.post("/api/token", headers=headers).status_code == 429
 
 
-@pytest.mark.parametrize("email", ["*@example.org", "a@example.org,b@example.org", ""])
-def test_no_group_invite(monkeypatch, email):
+@pytest.mark.parametrize("answer", ["demo@example.org", "CODE", "", "no"])
+def test_only_share_opens_an_invite(monkeypatch, answer):
     monkeypatch.setattr(share_demo.sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda _: email)
-    with pytest.raises(SystemExit, match="exact email"):
-        share_demo.invite()
-
-
-def test_cancel_share(monkeypatch):
-    monkeypatch.setattr(share_demo.sys.stdin, "isatty", lambda: True)
-    answers = iter(["demo@example.org", "no"])
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr("builtins.input", lambda _: answer)
     with pytest.raises(SystemExit, match="Cancelled"):
         share_demo.invite()
 
 
-def test_code_invite_requires_explicit_confirmation(monkeypatch):
-    monkeypatch.setattr(share_demo.sys.stdin, "isatty", lambda: True)
-    answers = iter(["CODE", "no", "CODE", "SHARE"])
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
-    with pytest.raises(SystemExit, match="Cancelled"):
-        share_demo.invite()
-    assert share_demo.invite() is None
+@pytest.mark.parametrize("status", [302, 403, 200])
+def test_reject_cloudflare_login_or_unexpected_page(status):
+    def login(request):
+        assert request.url.path == "/"
+        return httpx.Response(status, headers={"location": "/login"}, text="Forbidden")
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(login)) as client,
+        pytest.raises(SystemExit, match="Link closed"),
+    ):
+        share_demo.verified_entry(client, "invite.example.org")
+
+
+def test_public_probe_requires_a_locked_api():
+    from aira.invite import FORM
+
+    replies = iter([503, 200, 200])
+    statuses = iter([401, 200])
+
+    def tunnel(request):
+        assert request.method == "GET"
+        if request.url.path == "/":
+            return httpx.Response(next(replies), text=FORM)
+        assert request.url.path == "/api/status"
+        return httpx.Response(next(statuses), text="Invitation required.")
+
+    with httpx.Client(transport=httpx.MockTransport(tunnel)) as client:
+        host = "invite.example.org"
+        assert not share_demo.verified_entry(client, host)
+        assert share_demo.verified_entry(client, host)
+        with pytest.raises(SystemExit, match="Missing access protection"):
+            share_demo.verified_entry(client, host)
 
 
 @pytest.fixture
@@ -113,3 +131,32 @@ def test_invitation_expires_even_after_unlock(gated, monkeypatch):
     assert gated.get("/api/status").status_code == 200
     monkeypatch.setattr(invite, "monotonic", lambda: float("inf"))
     assert gated.get("/api/status").status_code == 410
+
+
+def test_dns_retry_preserves_invitation_hostname():
+    from aira.invite import FORM
+
+    host = "invite.trycloudflare.com"
+
+    def tunnel(request):
+        if request.url.host == host:
+            raise httpx.ConnectError("DNS unavailable")
+        if request.url.host == "cloudflare-dns.com":
+            assert request.url.params["name"] == host
+            return httpx.Response(
+                200,
+                json={
+                    "Answer": [
+                        {"type": 1, "data": "127.0.0.1"},
+                        {"type": 1, "data": "1.1.1.1"},
+                    ]
+                },
+            )
+        assert request.url.host == "1.1.1.1"
+        assert request.headers["Host"] == request.extensions["sni_hostname"] == host
+        if request.url.path == "/":
+            return httpx.Response(200, text=FORM)
+        return httpx.Response(401, text="Invitation required.")
+
+    with httpx.Client(transport=httpx.MockTransport(tunnel)) as client:
+        assert share_demo.verified_entry(client, host)

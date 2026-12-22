@@ -9,62 +9,104 @@ import subprocess
 import sys
 import time
 from collections import deque
+from ipaddress import IPv4Address
 from pathlib import Path
 from threading import Thread
-from urllib.request import Request, urlopen
+
+import httpx
 
 from aira.invite import LIFETIME
 from scripts.run import config, safe_logs, stop_services
 
 TUNNEL = Path(".local/cli/cloudflared")
 HOST = re.compile(r"https://([a-z0-9-]+\.trycloudflare\.com)(?=\s|$)")
-EMAIL = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 
 
 def invite():
     if not sys.stdin.isatty():
         raise SystemExit("Run from an interactive terminal.")
-    email = input("Type CODE for a host code or enter one invited email: ").strip()
-    if email == "CODE":
-        email = None
-        print(
-            "Anyone with the link can see the code form. Only the first browser with the code can enter."
-        )
-        print("Give the code separately to the intended guest. No email verification.")
-    elif not EMAIL.fullmatch(email):
-        raise SystemExit("One exact email address required.")
-    else:
-        print("Use this exact email in the same browser for Cloudflare verification.")
-    print("Temporary HTTPS link for 10 minutes.")
+    print("10-minute link. Anyone with the link can see the code form.")
+    print(
+        "Give the 10-digit code separately. Only the first browser to enter it gets access."
+    )
     print("One ticket. LiveKit Cloud and Sarvam receive audio. Credits may be used.")
     if input("Type SHARE to start: ").strip() != "SHARE":
         raise SystemExit("Cancelled.")
-    return email
 
 
-def wait_for(children, check, seconds):
+def public_address(client, host):
+    # A new tunnel can be missing from the Mac's DNS cache. Only resolve the
+    # generated hostname. No invitation code or credentials go to the resolver.
+    reply = client.get(
+        "https://cloudflare-dns.com/dns-query",
+        params={"name": host, "type": "A"},
+        headers={"Accept": "application/dns-json"},
+        follow_redirects=False,
+    )
+    if reply.status_code != 200:
+        return None
+    try:
+        for record in reply.json().get("Answer", []):
+            if record["type"] == 1:
+                ip = IPv4Address(record["data"])
+                if ip.is_global and not ip.is_multicast:
+                    return str(ip)
+    except (ValueError, AttributeError, KeyError, TypeError):
+        pass
+    return None
+
+
+def verified_entry(client, host):
+    # Check the same public URL as the guest, without submitting the code or
+    # following a Cloudflare sign-in redirect. Never spend the one call ticket.
+    try:
+        base = f"https://{host}"
+        options = {"follow_redirects": False}
+        try:
+            page = client.get(base + "/", **options)
+        except httpx.ConnectError:
+            address = public_address(client, host)
+            if not address:
+                return False
+            # Keep TLS verification and HTTP routing bound to the original host.
+            base = f"https://{address}"
+            options.update(headers={"Host": host}, extensions={"sni_hostname": host})
+            page = client.get(base + "/", **options)
+        if page.is_redirect or page.status_code == 403:
+            raise SystemExit(
+                "Cloudflare blocked or redirected the invitation. Link closed."
+            )
+        if page.status_code != 200:
+            return False
+        if 'action="/unlock"' not in page.text or "Private voice demo" not in page.text:
+            raise SystemExit("Unexpected invitation page. Link closed.")
+        status = client.get(base + "/api/status", **options)
+        if status.status_code == 200:
+            raise SystemExit("Missing access protection. Link closed.")
+        return status.status_code == 401 and status.text == "Invitation required."
+    except httpx.TransportError:
+        # DNS and the connector can take a few seconds to become available.
+        return False
+
+
+def wait_for(children, check, seconds, interval=0.2):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if any(child.poll() is not None for child in children):
             raise SystemExit("A demo service stopped.")
         if result := check():
             return result
-        time.sleep(0.2)
+        time.sleep(interval)
     raise SystemExit("Demo startup timed out.")
 
 
 def share():
     settings = config(True)
     if not TUNNEL.is_file():
-        raise SystemExit("Install cloudflared with --allowed-mail in .local/cli.")
-    email = invite()
-    if email is None:
-        code = f"{secrets.randbelow(10**10):010d}"
-        settings.update(AIRA_SHARE_ACCESS="code", AIRA_SHARE_CODE=code)
-        access_args = []
-    else:
-        settings["AIRA_SHARE_ACCESS"] = "email"
-        access_args = ["--allowed-mail", email]
+        raise SystemExit("Install cloudflared in .local/cli.")
+    invite()
+    code = f"{secrets.randbelow(10**10):010d}"
+    settings["AIRA_SHARE_CODE"] = code
     base = {
         k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ
     }
@@ -80,7 +122,6 @@ def share():
                     "--no-autoupdate",
                     "--url",
                     url,
-                    *access_args,
                 ],
                 env=base,
                 start_new_session=True,
@@ -131,26 +172,15 @@ def share():
             children.append(app)
             Thread(target=safe_logs, args=("api", app.stdout), daemon=True).start()
 
-            def ready():
-                try:
-                    with urlopen(
-                        Request(url + "/", headers={"Host": host}), timeout=1
-                    ) as r:
-                        if email is None:
-                            return b'action="/unlock"' in r.read()
-                        return r.status == 200
-                except OSError:
-                    return False
-
-            wait_for(children, ready, 25)
-            print(
-                f"Private invitation: https://{host}\nEnd the call first, then Ctrl+C to close the link.",
-                flush=True,
-            )
-            if email is None:
-                print(f"One-time code (share separately): {code}", flush=True)
-            else:
-                print("Forbidden after email verification? Stop and restart with CODE.")
+            print("Checking the public Aira code page…", flush=True)
+            # Allow time for the tunnel's DNS record before the first lookup.
+            time.sleep(5)
+            with httpx.Client(timeout=4, trust_env=False) as client:
+                wait_for(children, lambda: verified_entry(client, host), 60, interval=1)
+            print(f"Verified link: https://{host}", flush=True)
+            print(f"One-time code (share separately): {code}", flush=True)
+            print("Open this new link in your browser. No email needed.")
+            print("End the call first, then Ctrl+C to close the link.", flush=True)
             while time.monotonic() < deadline and all(
                 p.poll() is None for p in children
             ):

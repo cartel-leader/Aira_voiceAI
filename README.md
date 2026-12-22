@@ -112,7 +112,7 @@ Sarvam receives microphone audio and synthesis text. Ambiguous requests can send
 | `make demo-lab` | Run only the terminal booking replay. |
 | `make live` | Metered open conversation with Sarvam, two replies or 45 seconds. |
 | `make lab` | Start the metered lab directly after setup. |
-| `make share-demo` | Requires a deployed `aira-demo` worker, LiveKit credentials and `.local/cli/cloudflared` with `--allowed-mail`. Choose `CODE` for a one-time host code or enter one exact email for Cloudflare verification. Type `SHARE` for a 10-minute link. In code mode the entry form is public. Send the code separately. Only the first browser with the correct code can enter. One ticket per launch. Keep the Mac awake. End the call before Ctrl+C since closing the link alone does not disconnect a joined caller. Cloud and speech usage may incur costs. |
+| `make share-demo` | Requires a deployed `aira-demo` worker, LiveKit credentials and `.local/cli/cloudflared`. Type `SHARE`. The launcher checks the public code form and verifies that the API is locked before displaying the link. Send the 10-digit code separately. Only the first browser to enter it can use the demo. One ticket per launch, 10-minute window. Keep the Mac awake. End the call before Ctrl+C. Cloud and speech charges may apply. |
 | `make cloud` | Optional Cloud transport check with a local worker and greeting. Requires LiveKit credentials and can consume cloud minutes. |
 
 For the direct live launchers, set `GEMINI_API_KEY` and append `LLM=gemini` to use Gemini for text generation. Sarvam continues to handle speech. The default model is Sarvam 105B Conversations. Each open conversation reply has a 192-token generation budget and 180-character speech limit.

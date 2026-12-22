@@ -1,128 +1,157 @@
+<div align="center">
+
 # Aira
 
-Aira is a browser-based voice prototype for a fictional Indian diagnostic lab. It supports a local audio check, a speech-triggered rehearsal, Hinglish conversation and simulated home collection. Use fictional details only. No real appointments, calls or medical advice.
+**A real-time Hinglish voice receptionist for a fictional diagnostic lab**
 
-## Run locally
+[![Offline checks](https://github.com/cartel-leader/Aira_voiceAI/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/cartel-leader/Aira_voiceAI/actions/workflows/check.yml)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-27628B?logo=python&logoColor=white)](pyproject.toml)
+[![LiveKit Agents](https://img.shields.io/badge/LiveKit-Agents-5B43B7)](aira/worker.py)
+[![FastAPI](https://img.shields.io/badge/FastAPI-API-087F73?logo=fastapi&logoColor=white)](aira/api.py)
+[![React and TypeScript](https://img.shields.io/badge/React-TypeScript-18364D?logo=react)](web/src/main.tsx)
 
-On an Apple Silicon Mac, install Python 3.12, uv, Node.js 22.12 or later, npm, Make and the macOS Rishi voice. Run `make setup` to install locked dependencies, verify the LiveKit server download and generate local speech fixtures.
+[**Run the demo**](#demo-command) · [Follow a call](#architecture) · [See the results](#results)
 
-Choose one launcher, then open [localhost:8000](http://127.0.0.1:8000). Click **Start call** and allow microphone access. Use Ctrl+C to stop the launcher before changing modes.
+</div>
 
-| Command | What to expect |
-| --- | --- |
-| `make run` | A prepared greeting after the first microphone frame. No keys. |
-| `make rehearsal` | Speak after **Listening** appears. Real Silero detection triggers a sample CBC and HbA1c exchange. Both captions and the voice reply are fixtures. No keys. |
-| `make live` | Metered speech and text generation. Speak in Hindi, English or Hinglish after **Listening** appears. |
-| `make lab` | Metered speech with local demo bookings. One ticket, up to six replies or 100 seconds. |
+## Problem
 
-For live mode, create a private `.env` using the placeholders in `.env.example`. Set `SARVAM_API_KEY`. LiveKit runs locally. Sarvam handles microphone audio, conversation text and speech synthesis by default. To send conversation text to Gemini instead, also set `GEMINI_API_KEY` and run `make live LLM=gemini`. Only the selected text model runs. Recording is off in Aira. Check provider data policies and available credits before use.
+> **Caller** — “Kal subah 8 baje mera CBC aur mummy ka thyroid profile ghar pe karwana hai.”<br>
+> **During the read-back** — “Haan ji… ruko, mummy ka thyroid nahi, HbA1c. Aur 9 baje kar do.”
 
-`make live` issues one ticket per run and limits the session to 45 seconds or two replies. Generation waits for a committed user turn. Each reply has a 192-token generation budget and a 180-character speech limit. Neither launcher enforces a provider billing cap.
+A caller just changed two details while the receptionist was speaking. Which test belongs to whom? Did “haan ji” authorize the original booking? What if 9 AM fills up before the caller confirms?
 
-## Fictional lab
+A fluent reply can hide an incorrect write. The most useful check is the row that actually lands in the database.
 
-Use **`make demo-lab`** for a key-free terminal replay. It simulates turns and interruptions, checks that the database is empty until confirmation and prints the saved visit. Its temporary database is deleted on exit.
+## Solution
 
-For an optional microphone test use `make lab` with the same keys as live mode. The worker uses local rules for familiar requests and can ask the selected text model to classify an ambiguous request. Only the worker can submit a validated change to the local API. Model output cannot authorize it.
+Aira stops the old reply, keeps the caller’s CBC, replaces only the mother’s test and checks the new slot. It asks for a fresh confirmation after the revised summary finishes playing.
 
-1. Ask for your CBC and your mother's thyroid profile tomorrow at 8 AM. Give the demo postal PIN 110001 when asked.
-2. Interrupt the read-back with “Ruko, mummy ka thyroid nahi, HbA1c. Aur 9 baje kar do.”
-3. Wait for the full revised summary. Check both people and the new time. Say “confirm” by itself. A correction invalidates the earlier summary. If the slot is full, give another time and wait for the updated summary.
+| Visit detail | First proposal | After interruption |
+| :--- | :--- | :--- |
+| Caller | CBC | CBC |
+| Mother | Thyroid profile | **HbA1c** |
+| Home collection | 8 AM IST | **9 AM IST** |
+| Stored visits | 0 | **0 until confirmation, then 1** |
 
-The demo catalog covers CBC, thyroid profile and HbA1c. Ask for a price, sample type, turnaround or administrative preparation details. Demo PINs 110001, 110002 and 400001 share one household slot per hour at 8, 9, 10 and 11 AM India time. Use today, tomorrow or DD/MM/YYYY.
+- **Listen through pauses.** A partial postal PIN extends the usual 500 ms end-of-turn delay to 1.4 s. A complete six-digit sequence restores the normal delay.
+- **Separate acknowledgement from consent.** An overlapping “haan ji” can let the reply continue. A correction invalidates the old proposal. Only an explicit confirmation of the current, completed read-back can authorize a change.
+- **Recover a lost response.** SQLite saves the booking and its receipt in one transaction. If the response times out, the worker checks the receipt before reporting an outcome.
 
-For report readiness, rescheduling or cancellation, supply the demo booking reference and simulation code 2468. This public code only exercises the verification flow. New reports are pending. The ready state is simulated in tests. A callback saves a request locally without placing a call.
-
-Lab mode keeps synthetic records in `.local/lab.sqlite` across restarts. A transaction rechecks capacity and the booking version, then stores the change and its receipt together. On a lost response the worker looks up that receipt. If the outcome remains unknown, say “check again” in the same call. Avoid submitting another booking.
-
-## Audio path
+## Architecture
 
 ```mermaid
-flowchart LR
-    B[React] -->|Request token| API[FastAPI]
-    API -->|Room URL and grant| B
-    B <-->|WebRTC| LK[LiveKit]
-    LK <-->|Audio and events| W[Python AgentSession]
-    W --> V[Silero VAD]
-    W --> S[Saaras v3]
-    V --> T[LiveKit turn detection]
-    S --> P[Transcript and pause policy]
-    P --> T
-    T -->|Interrupt and trim playback| W
-    T --> G[Sarvam 105B Conversations or Gemini 3.8 Flash]
-    G -->|Complete phrases| A[Bulbul v4 Flash]
-    T -->|Lab mode| D[Per-call draft and confirmation]
-    D -->|Validated lab request| API
-    API <-->|Bookings and receipts| DB[(Local SQLite)]
-    API -->|Result| D
-    D -->|Read-back or outcome| A
+flowchart TD
+    B["Browser · React + TypeScript"] <-->|WebRTC audio| L["LiveKit room"]
+    B -->|Request a scoped token| F["FastAPI"]
+    L <-->|Audio and captions| W["Python voice worker"]
+    W --> V["Silero · speech activity"]
+    W --> S["Saaras v3 · transcript"]
+    V --> T{"Turn policy"}
+    S --> T
+    T -->|Conversation| M["Sarvam 105B or Gemini"]
+    T -->|Lab request| D["Draft, validation and consent"]
+    D <--> F
+    F <-->|Visits and receipts| Q[("SQLite")]
+    M --> A["Bulbul v4 Flash · speech"]
+    D --> A
     A --> W
+    classDef voice fill:#12344B,color:#FFFFFF,stroke:#4585A7
+    classDef action fill:#075F55,color:#FFFFFF,stroke:#3EAC99
+    class B,L,W,V,S,A voice
+    class D,F,Q action
 ```
 
-FastAPI issues a two-minute microphone and subscription grant for a new room. Keep the app on localhost. It lacks user authentication.
+The diagram shows the **live** path. FastAPI signs a two-minute room grant and handles lab operations. Microphone audio travels through LiveKit. Familiar lab requests use Python rules. For ambiguous requests, a model can suggest an intent. The application owns validation and writes. The worker authenticates lab requests with a private token and sends complete phrases to speech synthesis.
 
-**Transcript** shows the current call. **Timing** separates browser connection and playback events from worker timings. The first worker audio frame precedes network delivery to the speaker. The speech estimate uses the larger of submitted and SDK-reported usage per service. It excludes text generation, credits and taxes. [Sarvam rates](https://www.sarvam.ai/api-pricing) and [Gemini rates](https://ai.google.dev/gemini-api/docs/pricing) can change.
+| Follow the code | Decision to inspect |
+| :--- | :--- |
+| [Browser](web/src/call.ts) → [worker](aira/worker.py) | How does a call join, reconnect and release the mic? |
+| [Turn policy](aira/turns.py) → [streaming](aira/streaming.py) | Which pauses count as a turn end? How are late audio chunks discarded? |
+| [Spoken details](aira/details.py) → [dialogue](aira/dialog.py) → [playback](aira/lab_voice.py) | What survives a correction? When is confirmation valid? |
+| [Lab client](aira/lab_client.py) → [SQLite](aira/lab.py) | How do retries and two callers competing for one slot behave? |
 
-## Turn handling
+## Demo Command
 
-A final transcript ending in a partial PIN or digit group extends the usual 500 ms endpoint delay to 1.4 s. A completed six-digit sequence restores the ordinary delay. A booking prefix ending in a supported test name without numeric tokens gets 900 ms. Invalid postal digits clear the pending PIN and trigger a digit-by-digit request while retaining valid fields. This is a timing heuristic, not PIN validation.
+From the repository root on an **Apple Silicon Mac**, run
 
-[LiveKit](https://docs.livekit.io/agents/build/turns/) handles playout pauses, resumption and interruption. Short acknowledgements that start during the reply are filtered before turn commitment. The same words after a question are normal input and never authorize a write. A correction such as “haan ji, ruko” passes through. Speech detection can briefly pause playback before the words are known. Captions use synchronized output and the final transcript reflects LiveKit's estimate of played speech.
-
-## Voice evaluation
-
-Stop other Aira launchers first. After setup, run `make benchmark` with Chrome installed. It starts its own loopback rehearsal, sends generated audio through LiveKit and shuts down both launchers. `make benchmark-fast` skips Chrome. Both run without provider credentials. Local JSON and Markdown reports in `reports/` include per-case outcomes, failures, revision and versions.
-
-```mermaid
-flowchart LR
-    Cases[Ten labelled scenarios] --> Text[Reference transcript and gap]
-    Text --> Desk[Dialogue and disposable SQLite]
-    Text --> End[Fixed and number-aware endpointing]
-    Cases --> Audio[Generated speech and noise variants]
-    Audio --> VAD[Silero segments]
-    Clips[Separate scripted overlap clips] --> Chrome[Chrome and LiveKit rehearsal]
-    Chrome --> Timing[Received audio windows]
-    Audio -. Optional clean clips .-> STT[Saaras and transcript scoring]
+```bash
+make demo
 ```
 
-- Eight development and two held-out scenarios are defined in `scripts/bench_cases.py`. Splits follow the source, including corrections and variants. Treat these small samples as regression checks. The transcript replay compares normalized drafts and actual stored visits. The gap experiment uses scripted pauses, independent of audio detection.
-- VAD counts speech segments on generated speech, reduced volume and two simulated noise conditions. To contribute your own voice locally, run `make record-prompts` or `make record-prompts SPLIT=holdout`. Choose one split per speaker. Read only the provided fictional prompts. Consent and explicit retention are required. Delete the session directory under `recordings/` to withdraw. Only the local VAD check reads these clips.
-- The browser compares the SDK default interruption duration with 64 ms at two offsets per probe. Real VAD and transport use scripted recognition, replies and PCM. An acknowledgement that resumes and finishes counts as preserved. The same browser audio clock measures the last active caller sample to first received reply and the scheduled interruption onset to the last active reply window. These are signal proxies. Percentiles use nearest rank. Missed stops and invalid trials are separate.
-- **Metered, optional.** Check [Sarvam pricing](https://www.sarvam.ai/api-pricing) and available credits before `make benchmark-live` (one generated prompt) or `make benchmark-stt` (ten prompts plus three corrections). Each asks before sending, caps generated input at two minutes and uses the Sarvam key from `.env`. No recorded mic clips are sent. Transcripts are scored against the source text and passed to isolated dialogue tests with scripted confirmations. WER and CER use pooled edit counts after case, decimal digit and punctuation normalization. CER excludes spaces. Roman and Devanagari differences count as edits. Generated pronunciation can differ from the script.
+Install Python 3.12, uv, Node.js 22.12+, npm, Make and the macOS Rishi voice first. The first launch needs internet access for dependencies and the checksum-verified LiveKit binary. Subsequent launches reuse installed assets. **No API key or provider credits are needed for this command.**
 
-For a separate metered comparison, `make benchmark-digits` replays only the development cases with numeric postal groups. It renders each postal digit as a separate English word and retains the original scoring labels. Compare task outcomes on matching source IDs. Unchanged corrections are also synthesized again, so provider variation may affect a pair.
+1. **Watch the terminal.** A scripted Hinglish conversation runs against a temporary database. Look for the final SQLite row with CBC, HbA1c and hour `9`. The replay verifies zero writes before confirmation and removes its database on exit.
+2. **Try the browser.** The launcher opens [localhost:8000](http://127.0.0.1:8000). Click **Start call**, allow the microphone and wait for **Listening**. Say “CBC aur HbA1c ke baare mein bataiye.” Open **Transcript** and **Timing**.
+3. **Stop the demo.** Click **End call**, then press **Ctrl+C** in the terminal. The local stack shuts down. Use `AIRA_NO_BROWSER=1 make demo` to open the page manually.
 
-After hangup, the timing panel measures time from room join to hangup, including reconnects. Live speech cost per connected minute divides the estimated speech charges by that duration. Model tokens are shown separately. Local hosting and LiveKit use no cloud minutes.
+> [!NOTE]
+> The browser rehearsal uses real microphone activity, Silero and WebRTC with a fixed transcript and sample reply. The terminal booking replay is a separate check. For a caller’s actual words to drive a booking, use the optional live mode below.
 
-### Clarification replay and microphone checks
+<details>
+<summary><strong>Optional · Live Hinglish booking with Sarvam credits</strong></summary>
 
-Run `make human-check` after `make record-prompts` to count speech segments across consenting local sessions. Wait for “Recording now”, read each line once and type `KEEP` only after capture stops. Each take lasts 16 seconds with a countdown. A stalled take stops after 20 seconds including mic startup. Press Enter to retry after a failure, or choose `r` after a completed take. Rerunning the command resumes at the first missing prompt across local sessions for that split. The local check never transcribes the speaker. Use the separate metered `make lab` flow for an interactive microphone test.
+Create a private `.env` using [the template](.env.example) and set `SARVAM_API_KEY`. Stop the rehearsal first. Run `make demo MODE=lab` and type `LIVE` only if you accept metered use. The launcher allows one ticket, six replies or 100 seconds. These limits do not enforce a billing cap.
 
-`make benchmark-repair` is a metered synthetic replay. It adds three separate scenarios and eight scripted clarification clips to the original thirteen. The worker consumes a clarification only when the dialogue requests that field. Compare `scripted_followups` with `with_repair` on the same transcripts. The old holdout has been inspected and is now a regression set. The fresh set is reported separately. The additional mapped edit count uses a small Hindi vocabulary and splits postal digits. Keep literal WER for comparison. Missing digits still count as errors.
+1. Ask for your CBC and your mother’s thyroid profile tomorrow at 8 AM. Give fictional PIN `110001`.
+2. Interrupt with “Ruko, mummy ka thyroid nahi, HbA1c. Aur 9 baje kar do.”
+3. Wait for the complete corrected summary and say “Confirm.” If the slot is full, pick another available time and verify the new summary.
 
-## Checks
+Sarvam receives microphone audio and synthesis text. Ambiguous requests can send the current utterance for classification. Live demo bookings persist in `.local/lab.sqlite`. Recording is disabled in Aira. Check [provider rates](https://www.sarvam.ai/api-pricing) and data policies before use. Only use fictional details.
 
-- `make check` runs lint, Python tests, TypeScript checks and a production build.
-- `make vad` compares a synthetic clip, quiet and paused variants, silence and two generated noise samples.
-- With the matching launcher running, use a second terminal for `make test-call` or `make test-rehearsal`. Both use Chrome without provider keys.
-- With `make rehearsal` running, use `make test-interrupt` to replay overlapping synthetic audio, check partial history, redial in silence and force a local signalling reconnect. The stop measurement uses the browser audio clock from scheduled clip start to the last active remote sample window. Only VAD and transport are real in this replay. The recognizer and replies use fixtures.
-- `make test-live` consumes the live ticket and can incur charges. It sends one synthetic utterance through Chrome. The reported signal timing uses the scheduled end of the clip and the first detected remote audio energy. It cannot establish physical speaker latency.
+</details>
 
-For an optional Cloud transport check, fill in the LiveKit variables and run `make cloud`. The prepared greeting uses a local worker and a [LiveKit Cloud room](https://livekit.io/pricing). This does not deploy the application.
+<details>
+<summary><strong>Other modes, lab fixtures and troubleshooting</strong></summary>
 
-## Operating limits and verification
+| Command | Behaviour |
+| :--- | :--- |
+| `make setup` | Refresh dependencies, local server and synthetic audio. |
+| `make run` | Play a greeting after the first mic frame. |
+| `make rehearsal` | Launch the browser rehearsal after setup. |
+| `make demo-lab` | Run only the terminal booking replay. |
+| `make live` | Metered open conversation with Sarvam, two replies or 45 seconds. |
+| `make lab` | Start the metered lab directly after setup. |
+| `make cloud` | Optional Cloud transport check with a local worker and greeting. Requires LiveKit credentials and can consume cloud minutes. |
 
-The token endpoint allows eight starts in a rolling 60 seconds per launcher for checks and rehearsals. A rejected start returns HTTP 429 with a retry delay. Live and lab launchers retain the stricter one-ticket rule. These counters reset on restart and are local to one process. The worker allows 20 seconds to connect. Once connected, conversation deadlines are 75 seconds in rehearsal, 45 in live and 100 in lab mode. Token expiry only governs joining a room.
+For the direct live launchers, set `GEMINI_API_KEY` and append `LLM=gemini` to use Gemini for text generation. Sarvam continues to handle speech. The default model is Sarvam 105B Conversations. Each open conversation reply has a 192-token generation budget and 180-character speech limit.
 
-Ctrl+C or SIGTERM stops the local stack in reverse startup order. The launcher allows each service eight seconds to exit before terminating a stuck process group. Session teardown has separate limits for sending pending events and closing SDK resources. A call ending does not undo a committed booking.
+The catalog covers CBC, thyroid profile and HbA1c. Demo PINs `110001`, `110002` and `400001` share one household slot per hour at 8, 9, 10 and 11 AM IST. Use today, tomorrow or DD/MM/YYYY. Report status, changes and cancellation require the demo reference and simulation code `2468`. A callback stores a local request. If a write outcome is uncertain, say “check again” in the same call.
 
-GitHub Actions installs locked dependencies on Linux and runs `make check` and `make demo-lab` with no provider keys. The tests include repository privacy checks, mocked timeouts, concurrent requests and a disposable lab. Dependency installation needs network access. Apple speech fixtures and Chrome calls run separately on a Mac. To reproduce the browser checks, use a fresh clone and run `make setup`, `make check` and `make run`. In a second terminal run `make test-call`. Stop the launcher before switching to `make rehearsal` and `make test-rehearsal`.
+Run one launcher at a time. Check TCP ports 8000, 8081, 7880 and UDP 7882. For checks and rehearsals, eight starts are allowed per rolling minute per launcher. HTTP 429 includes a retry delay. Live mode requires a restart for another ticket. The connection timeout is 20 seconds on the worker. Rehearsal runs for up to 75 seconds.
 
-## Hosting checklist
+</details>
 
-This prototype runs on loopback. A hosted installation needs the following changes before accepting callers.
+## Results
 
-1. Serve the production files from `web/dist` over HTTPS. Route only the status and token endpoints through the same origin. Require authentication, explicit trusted hosts and shared usage limits before issuing room grants. Keep service credentials outside the browser bundle.
-2. Keep FastAPI on a single instance with persistent storage for the demo SQLite database. Replace the public demo verification code. Replace the worker's loopback lab URL with a private authenticated HTTPS endpoint. Restrict that route to the worker and provision the same worker secret at both services.
-3. Package the Python 3.12 worker from a clean checkout with its locked dependencies and model assets. Configure the worker health listener for its host, configure live mode and supply credentials through the host's secrets manager. Replace the local single-use admission flag with a shared admission policy. Preserve the dispatch name `aira-check`. Follow the [LiveKit build guide](https://docs.livekit.io/deploy/agents/builds/) and [deployment quickstart](https://docs.livekit.io/deploy/agents/quickstart/). Never upload a development directory containing local data.
-4. Verify health and dispatch on an isolated project. Check microphone permission, transcript, correction, one confirmed synthetic row, rejection of duplicate requests, timeout, hangup and redacted logs. Review consent, retention, spend limits and rollback before enabling wider access.
+**Local regression checks** · Small, labelled experiments on fictional inputs. Browser timings use received audio energy on a single browser clock. They exclude physical speaker playback.
+
+| What was measured | Observed | Scope |
+| :--- | ---: | :--- |
+| Scripted task completion | **10/10** | Reference text and isolated SQLite databases |
+| Premature turn endings | **6/6 → 0/6** | Fixed vs adaptive policy on the same scripted pauses |
+| Speech activity detected | **40/40** | 10 generated clips and 30 variants |
+| Task completion with clarification | **7/10 → 9/10** | Same synthetic STT cases before and after scripted follow-ups. Separate fresh set scored 2/3 |
+| Interruption stop, P50 | **694 → 229 ms** | Default vs 64 ms threshold, two interruptions per setting in one matched replay |
+| Non-tool reply, P50 / P95 | **1,636 / 1,682 ms** | Four tuned trials. Median missed the 1,000 ms goal |
+
+A separate interruption check measured 292 ms. Timing varies across runs. The small samples cannot establish population-level latency or human transcription accuracy.
+
+<details>
+<summary><strong>Reproduce the checks and understand the measurements</strong></summary>
+
+- `make check` runs Ruff, Python tests, TypeScript checks and a production build. Linux CI also runs the disposable booking replay.
+- After setup, stop other launchers and run `make benchmark` with Chrome installed. Use `make benchmark-fast` to skip Chrome. Both are provider-free. Local reports include configuration, revision, scenario counts and failures.
+- [Labelled cases](scripts/bench_cases.py) group each source and its variants together. The eight development and two originally held-out examples are now regression cases. [Browser scoring](scripts/bench_replay.py) separates missed stops, false stops and invalid probes. Percentiles use nearest rank.
+- `make vad` tests generated audio. `make record-prompts` records consented local examples. Use one split per speaker, optionally `SPLIT=holdout`. A take lasts 16 seconds, with a 20-second device deadline. Type `KEEP` to retain a take. Rerun to resume. Delete the local session to withdraw. `make human-check` counts speech segments without transcription or upload.
+- In a second terminal, use `make test-call` with the greeting launcher, or `make test-rehearsal` and `make test-interrupt` with rehearsal. Chrome uses generated input to exercise playback, hangup, redial and reconnect.
+- **Metered tests** use synthetic speech. `make test-live` uses the live ticket. `make benchmark-live`, `make benchmark-stt`, `make benchmark-digits` and `make benchmark-repair` exercise one prompt, the STT suite, spoken digits and clarification respectively. WER and CER count edits against reference text. Script differences can inflate literal errors.
+- The timing panel separates worker output from browser playback. Speech cost uses the larger of submitted and SDK-reported usage per service, divided by connected minutes for the per-minute estimate. It excludes text generation, credits, taxes and hosting.
+
+</details>
+
+## Why this matters
+
+The caller can change their mind mid-sentence without creating two appointments. **An interrupted or outdated summary cannot authorize a booking.** [Dialogue tests](tests/test_dialog.py) exercise corrections and [storage tests](tests/test_lab.py) exercise capacity and lost responses.
+
+This is a local prototype for fictional visits. It provides no clinical advice, real appointments or telephone transfers. Public hosting would require real authentication, shared usage limits, persistent storage, private worker access, consent and retention controls, and separate hosted validation.

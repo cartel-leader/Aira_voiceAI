@@ -85,7 +85,7 @@ def stop_services(children):
             child.wait()
 
 
-def run(cloud, pipeline="check", llm="sarvam", lab=False, replay=None):
+def run(cloud, pipeline="check", llm="sarvam", lab=False, replay=None, *, on_ready=None):
     if replay and (pipeline != "rehearsal" or cloud):
         raise SystemExit("Replay requires the local rehearsal pipeline.")
     if lab and (cloud or pipeline != "live"):
@@ -186,6 +186,8 @@ rtc:
             f"Aira ({settings['AIRA_MODE']}) ready at http://127.0.0.1:8000  •  Ctrl+C to stop",
             flush=True,
         )
+        if on_ready:
+            on_ready()
         while True:
             check()
             time.sleep(0.5)

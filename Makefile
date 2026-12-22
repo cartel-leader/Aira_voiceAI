@@ -1,6 +1,12 @@
 PY = .venv/bin/python
 .PHONY: setup check build run cloud test-call
 
+MODE ?= rehearsal
+.PHONY: demo
+demo:
+	@uv sync --locked --quiet
+	@$(PY) -m scripts.demo "$(MODE)"
+
 setup:
 	uv sync --locked
 	npm --prefix web ci --no-audit --no-fund

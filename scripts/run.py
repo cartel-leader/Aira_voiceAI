@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from threading import Thread
 from urllib.request import urlopen
 
@@ -67,6 +68,21 @@ def provider_keys(pipeline, llm="sarvam"):
     if missing:
         raise SystemExit("Missing in .env: " + ", ".join(missing))
     return {name: credentials[name].strip() for name in keys}
+
+
+def stop_services(children):
+    # Give each service a chance to drain before stopping its process group.
+    for child in reversed(children):
+        if child.poll() is not None:
+            continue
+        with suppress(ProcessLookupError):
+            child.terminate()
+        try:
+            child.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
 
 
 def run(cloud, pipeline="check", llm="sarvam", lab=False, replay=None):
@@ -176,14 +192,7 @@ rtc:
     except KeyboardInterrupt:
         pass
     finally:
-        for child in reversed(children):
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=6)
-                except subprocess.TimeoutExpired:
-                    os.killpg(child.pid, signal.SIGKILL)
-                    child.wait()
+        stop_services(children)
 
 
 if __name__ == "__main__":

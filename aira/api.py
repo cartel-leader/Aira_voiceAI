@@ -3,12 +3,17 @@
 import os
 import secrets
 import sqlite3
+from collections import deque
 from datetime import timedelta
+from math import ceil
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -22,6 +27,37 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 
 # One ticket per live launcher process, even on simultaneous browser clicks.
 live_ticket = Lock()
+
+
+class StartWindow:
+    """One bounded queue per local launcher. No caller identifiers."""
+
+    def __init__(self):
+        self.starts = deque()
+        self.lock = Lock()
+
+    def reserve(self):
+        with self.lock:
+            now = monotonic()
+            while self.starts and self.starts[0] <= now - 60:
+                self.starts.popleft()
+            if len(self.starts) >= 8:
+                return max(1, ceil(self.starts[0] + 60 - now))
+            self.starts.append(now)
+            return 0
+
+
+starts = StartWindow()
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    # Pydantic errors can include a submitted PIN or verification code.
+    return JSONResponse(
+        {"detail": "Invalid request."},
+        status_code=422,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/status")
@@ -42,10 +78,13 @@ def issue_token(response: Response, x_aira_call: str = Header(default="")):
     # This custom header forces a CORS preflight from other origins. No CORS enabled.
     if x_aira_call != "start":
         raise HTTPException(403, "Start a call from the Aira app.")
-    if os.getenv("AIRA_PIPELINE") == "live" and not live_ticket.acquire(blocking=False):
-        raise HTTPException(
-            429, "Live call limit reached. Restart to explicitly allow another."
-        )
+    if os.getenv("AIRA_PIPELINE") == "live":
+        if not live_ticket.acquire(blocking=False):
+            raise HTTPException(
+                429, "Live call limit reached. Restart to explicitly allow another."
+            )
+    elif wait := starts.reserve():
+        raise HTTPException(429, "Too many starts.", headers={"Retry-After": str(wait)})
     room = f"aira-{uuid4().hex}"
     grants = api.VideoGrants(
         room_join=True,

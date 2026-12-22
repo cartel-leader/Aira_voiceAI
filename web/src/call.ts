@@ -115,7 +115,11 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
       const response = await fetch('/api/token', {
         method: 'POST', headers: { 'X-Aira-Call': 'start' }, signal: controller.signal,
       })
-      if (response.status === 429) return end('Live session already used. Restart the launcher to allow another.')
+      if (response.status === 429) {
+        const wait = response.headers.get('Retry-After')
+        return end(wait ? `Too many calls. Try again in ${wait} seconds.` :
+          'Live session already used. Restart the launcher to allow another.')
+      }
       if (!response.ok) throw Error()
       const { url, token } = await response.json()
       if (stopped) return

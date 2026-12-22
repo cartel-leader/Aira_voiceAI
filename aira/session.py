@@ -12,6 +12,8 @@ from aira.providers import LIVE_SECONDS, live_models, session_options
 from aira.streaming import Receptionist
 from aira.telemetry import CallEvents, SyncedCaptions, usage_snapshot
 
+REHEARSAL_SECONDS = 75
+
 
 async def converse(ctx, live, *, lab=False):
     events = CallEvents(ctx.room)
@@ -40,7 +42,7 @@ async def converse(ctx, live, *, lab=False):
     events.bind(session)
     if lab:
         agent.bind(session)
-    duration = LAB_SECONDS if lab else LIVE_SECONDS if live else 75
+    duration = LAB_SECONDS if lab else LIVE_SECONDS if live else REHEARSAL_SECONDS
 
     def meter():
         events.emit("usage", **usage_snapshot(session.usage, agent, live))
@@ -92,11 +94,14 @@ async def converse(ctx, live, *, lab=False):
             session.shutdown(drain=False)
             with suppress(TimeoutError):
                 await asyncio.wait_for(events.events.join(), timeout=1)
-            await session.aclose()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(session.aclose(), timeout=3)
         finally:
             sender.cancel()
-            await asyncio.gather(
-                sender,
-                *[m.aclose() for m in models.values()],
-                return_exceptions=True,
-            )
+            with suppress(TimeoutError):
+                async with asyncio.timeout(2):
+                    await asyncio.gather(
+                        sender,
+                        *[m.aclose() for m in models.values()],
+                        return_exceptions=True,
+                    )

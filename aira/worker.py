@@ -74,7 +74,12 @@ async def first_call(ctx: agents.JobContext):
     left = asyncio.Event()
     ctx.room.on("participant_disconnected", lambda *_: left.set())
     ctx.room.on("disconnected", lambda *_: left.set())
-    await ctx.connect(auto_subscribe=agents.AutoSubscribe.AUDIO_ONLY)
+    try:
+        async with asyncio.timeout(20):
+            await ctx.connect(auto_subscribe=agents.AutoSubscribe.AUDIO_ONLY)
+    except TimeoutError:
+        ctx.shutdown()
+        return
     pipeline = os.getenv("AIRA_PIPELINE", "check")
     if pipeline != "check":
         from aira.session import converse

@@ -16,7 +16,7 @@ export type CallState = {
 
 export const idle: CallState = { conversation: initial, phase: 'idle', mic: false, blocked: false, caption: '', message: '' }
 
-export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>) => void, lab = false) {
+export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>) => void, lab = false, hosted = false) {
   const start = performance.now()
   const room = new Room()
   const audio = document.createElement('audio')
@@ -26,7 +26,9 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
   let stopped = false
   let joinedAt: number | undefined
   let conversation = initial
-  let deadline = window.setTimeout(() => end('Connection timed out. Check the local services and try again.'), 30000)
+  const retry = 'Ask the host for a new invitation.'
+  const timeout = hosted ? retry : 'Check the local services and try again.'
+  let deadline = window.setTimeout(() => end('Connection timed out. ' + timeout), hosted ? 60000 : 30000)
   const elapsed = () => Math.round(performance.now() - start)
 
   function end(message = '') {
@@ -74,7 +76,7 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
       if (event.kind === 'error' || event.kind === 'timeout') {
         const stages: Record<string, string> = { recognition: 'Transcription', model: 'Text generation', synthesis: 'Voice synthesis' }
         const stage = stages[event.stage] ?? 'The call'
-        return end(stage + (event.kind === 'timeout' ? ' timed out.' : ' failed. Check the worker terminal.'))
+        return end(stage + (event.kind === 'timeout' ? ' timed out.' : ' failed. ' + (hosted ? retry : 'Check the worker terminal.')))
       }
       if (event.kind === 'limit') return end('Session limit reached. Your transcript is available below.')
       if (event.kind === 'ended') return end()
@@ -118,7 +120,7 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
       if (response.status === 429) {
         const wait = response.headers.get('Retry-After')
         return end(wait ? `Too many calls. Try again in ${wait} seconds.` :
-          'Live session already used. Restart the launcher to allow another.')
+          hosted ? retry : 'Live session already used. Restart the launcher to allow another.')
       }
       if (!response.ok) throw Error()
       const { url, token } = await response.json()
@@ -129,7 +131,7 @@ export function startCall(pipeline: Pipeline, update: (patch: Partial<CallState>
       update({ joinedMs: elapsed(), phase: 'waiting' })
       await room.localParticipant.publishTrack(mic, { source: Track.Source.Microphone })
     } catch {
-      end(mic ? 'Could not connect. Check the Aira services and retry.' :
+      end(mic ? hosted ? retry : 'Could not connect. Check the Aira services and retry.' :
         'Microphone unavailable. Allow access in your browser and try again.')
     }
   }

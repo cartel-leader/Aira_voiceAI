@@ -2,10 +2,15 @@ PY = .venv/bin/python
 .PHONY: setup check build run cloud test-call
 
 MODE ?= rehearsal
+
 .PHONY: demo
 demo:
 	@uv sync --locked --quiet
 	@$(PY) -m scripts.demo "$(MODE)"
+
+.PHONY: share-demo
+share-demo: build
+	@$(PY) -m scripts.share_demo
 
 setup:
 	uv sync --locked

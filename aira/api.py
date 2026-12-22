@@ -18,11 +18,15 @@ from fastapi.staticfiles import StaticFiles
 from livekit import api
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from aira import AGENT_NAME
+from aira import AGENT_NAME, HOSTED_AGENT_NAME
 from aira.lab import Lab, Request, Result
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+share_host = os.getenv("AIRA_SHARE_HOST")
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=[share_host] if share_host else ["127.0.0.1", "localhost"],
+)
 
 
 # One ticket per live launcher process, even on simultaneous browser clicks.
@@ -74,18 +78,25 @@ def status():
 
 
 @app.post("/api/token")
-def issue_token(response: Response, x_aira_call: str = Header(default="")):
+def issue_token(
+    response: Response,
+    x_aira_call: str = Header(default=""),
+    origin: str = Header(default=""),
+):
     # This custom header forces a CORS preflight from other origins. No CORS enabled.
     if x_aira_call != "start":
         raise HTTPException(403, "Start a call from the Aira app.")
-    if os.getenv("AIRA_PIPELINE") == "live":
+    if share_host and origin != f"https://{share_host}":
+        raise HTTPException(403, "Use the invitation page.")
+    if share_host or os.getenv("AIRA_PIPELINE") == "live":
         if not live_ticket.acquire(blocking=False):
             raise HTTPException(
                 429, "Live call limit reached. Restart to explicitly allow another."
             )
     elif wait := starts.reserve():
         raise HTTPException(429, "Too many starts.", headers={"Retry-After": str(wait)})
-    room = f"aira-{uuid4().hex}"
+    agent = HOSTED_AGENT_NAME if share_host else AGENT_NAME
+    room = f"aira-demo-{uuid4().hex}" if share_host else f"aira-{uuid4().hex}"
     grants = api.VideoGrants(
         room_join=True,
         room=room,
@@ -95,9 +106,7 @@ def issue_token(response: Response, x_aira_call: str = Header(default="")):
         can_publish_data=False,
         can_update_own_metadata=False,
     )
-    dispatch = api.RoomConfiguration(
-        agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME)]
-    )
+    dispatch = api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name=agent)])
     token = (
         api.AccessToken(os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"])
         .with_identity(f"caller-{uuid4().hex}")
@@ -115,7 +124,11 @@ def lab_action(
     tool: Request, response: Response, x_aira_worker: str = Header(default="")
 ) -> Result:
     expected = os.getenv("AIRA_WORKER_TOKEN")
-    if not expected or not secrets.compare_digest(expected, x_aira_worker):
+    if (
+        share_host
+        or not expected
+        or not secrets.compare_digest(expected, x_aira_worker)
+    ):
         raise HTTPException(403, "Worker access required")
     response.headers["Cache-Control"] = "no-store"
     try:

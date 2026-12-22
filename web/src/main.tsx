@@ -23,12 +23,14 @@ function App() {
   const { phase, mic, blocked, message, caption } = state
   const active = phase !== 'idle' && phase !== 'ended'
   const chat = pipeline !== 'check'
+  const hosted = mode === 'hosted'
   const live = pipeline === 'live'
   const { conversation } = state
   const speaking = active && (conversation.status === 'speaking' || phase === 'reply')
   const stage = speaking ? 'Aira is speaking' : conversation.status === 'thinking' ? 'Thinking…' :
     conversation.status === 'listening' ? 'Listening' : 'Joining…'
   const description = conversation.missed && conversation.status === 'listening' ? 'I missed that. Please repeat your question.' :
+    hosted ? 'LiveKit Cloud and Sarvam process your audio. Use fictional details only.' :
     lab ? 'Fictional bookings only. Say confirm after the full read-back.' :
     live ? 'Speak in Hindi, English or Hinglish. Use fictional details only.' :
     'Speak a sentence to trigger a sample transcript and reply.'
@@ -41,7 +43,7 @@ function App() {
 
   function call() {
     setState({ ...idle, phase: 'connecting' })
-    session.current = startCall(pipeline, patch => setState(s => ({ ...s, ...patch })), lab)
+    session.current = startCall(pipeline, patch => setState(s => ({ ...s, ...patch })), lab, hosted)
   }
 
   function show(key: keyof typeof panels) {
@@ -53,7 +55,7 @@ function App() {
     <header>
       <div className="brand"><AudioLines size={31} strokeWidth={2.6}/>Aira</div>
       <div className="tools">
-        <span className="badge"><i/>{chat ? lab ? 'Demo lab' : live ? 'Live providers' : 'Rehearsal · ₹0' : mode === 'local' ? 'Local demo' : mode === 'cloud' ? 'Cloud demo' : mode || 'Starting'}</span>
+        <span className="badge"><i/>{hosted ? 'Cloud demo' : chat ? lab ? 'Demo lab' : live ? 'Live providers' : 'Rehearsal · ₹0' : mode === 'local' ? 'Local demo' : mode === 'cloud' ? 'Cloud demo' : mode || 'Starting'}</span>
         <button className="icon" aria-label="About this call" onClick={() => show('help')}><CircleHelp/></button>
       </div>
     </header>
@@ -83,7 +85,7 @@ function App() {
         {panel === 'help' && <>
           {chat ? <>
             <p>{live ? `Sarvam receives microphone audio and reply text. ${gemini ? 'Gemini' : 'Sarvam'} receives the transcript. Provider policies apply and usage may cost money.` : 'Silero detects speech on your Mac. Your words are not recognized. Both captions and the reply use fixed examples.'}</p>
-            <p>Aira is an AI demo for a fictional lab. Use fictional details only. {lab ? 'Demo changes persist on this Mac. No real visits, calls or medical advice. To check a booking, give its demo reference and the simulation code 2468.' : 'No bookings or medical advice.'}</p>
+            <p>Aira is an AI demo for a fictional lab. Use fictional details only. {hosted ? 'Bookings expire when this call ends. No real visits or medical advice.' : lab ? 'Demo changes persist on this Mac. No real visits, calls or medical advice. To check a booking, give its demo reference and the simulation code 2468.' : 'No bookings or medical advice.'}</p>
           </> : <><p>Aira is an AI receptionist for a fictional diagnostic lab. This voice check plays one prepared greeting after the worker receives microphone audio.</p>
           <p>{mode === 'local' ? 'Audio stays on this Mac.' : 'LiveKit Cloud relays your audio.'} Recording is off. Use fictional details only. Conversation and bookings are unavailable.</p></>}
         </>}

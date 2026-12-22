@@ -96,7 +96,7 @@ After hangup, the timing panel measures time from room join to hangup, including
 
 ### Clarification replay and microphone checks
 
-Run `make human-check` after `make record-prompts` to count speech segments across consenting local sessions. Wait for “Recording now”, read each line once and type `KEEP` only after capture stops. Each take lasts 12 seconds. The local check never transcribes the speaker. Use the separate metered `make lab` flow for an interactive microphone test.
+Run `make human-check` after `make record-prompts` to count speech segments across consenting local sessions. Wait for “Recording now”, read each line once and type `KEEP` only after capture stops. Each take lasts 16 seconds with a countdown. A stalled take stops after 20 seconds including mic startup. Press Enter to retry after a failure, or choose `r` after a completed take. Rerunning the command resumes at the first missing prompt across local sessions for that split. The local check never transcribes the speaker. Use the separate metered `make lab` flow for an interactive microphone test.
 
 `make benchmark-repair` is a metered synthetic replay. It adds three separate scenarios and eight scripted clarification clips to the original thirteen. The worker consumes a clarification only when the dialogue requests that field. Compare `scripted_followups` with `with_repair` on the same transcripts. The old holdout has been inspected and is now a regression set. The fresh set is reported separately. The additional mapped edit count uses a small Hindi vocabulary and splits postal digits. Keep literal WER for comparison. Missing digits still count as errors.
 

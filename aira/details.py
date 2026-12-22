@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from pydantic import Field
 
 from aira.lab import AREAS, HOURS, Person, Test, Tool
-from aira.turns import words
+from aira.turns import REPEATS, expand_digits, words
 
 NUMBER_WORDS = (
     ("zero", "oh", "shunya", "शून्य", "जीरो", "ज़ीरो"),
@@ -45,8 +45,22 @@ def digit_groups(text):
     """Keep leading zeros. Stop at six digits before an adjacent time."""
     groups = []
     group = ""
-    for word in [*text.split(), ""]:
+    tokens = text.split()
+    expanded = expand_digits(tokens)
+    if any(token in REPEATS for token in expanded):
+        return []
+    repeated = expanded != tokens
+    expanded.append("")
+    for i, word in enumerate(expanded):
         value = NUMBERS.get(word, word)
+        if (
+            repeated
+            and len(group) == 6
+            and value.isdecimal()
+            and len(value) == 1
+            and expanded[i + 1] not in {"baje", "बजे", "बज", "am"}
+        ):
+            return []
         if group and (not value.isdecimal() or len(group) >= 6 or len(value) == 6):
             groups.append(group)
             group = ""
@@ -332,7 +346,7 @@ class Draft(Tool):
             tail = re.split(
                 r"(?:^| )(?:pin|पिन|pincode|पिनकोड)(?: code| कोड)? ", digits
             )[-1]
-            sequence = "".join(NUMBERS.get(g, g) for g in tail.split())
+            sequence = "".join(NUMBERS.get(g, g) for g in expand_digits(tail.split()))
             if repair and sequence.isdecimal() and len(sequence) > 6:
                 raise Clarify("Repeat the six digits.")
             pin = postal_pin(digits) or self.pin

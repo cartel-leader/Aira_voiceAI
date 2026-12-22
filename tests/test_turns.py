@@ -9,6 +9,9 @@ from aira.turns import DIGIT_DELAY, NORMAL_DELAY, TurnPolicy, endpoint_delay
     "text",
     [
         "PIN code hai",
+        "double zero",
+        "PIN एक एक ट्रिपल",
+        "one one triple zero",
         "पिन कोड एक",
         "110",
         "१२ ३",
@@ -29,6 +32,8 @@ def test_wait_inside_number(text):
         "CBC",
         "cancel kar do",
         "pin code 110 001",
+        "PIN double ek triple zero 1",
+        "डबल एक ट्रिपल शून्य एक",
         "१२३४५६",
         "one two three four five six",
         "नौ बजे",

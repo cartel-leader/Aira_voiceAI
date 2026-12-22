@@ -9,6 +9,7 @@ from aira.details import (
     appointment_hour,
     catalog_answer,
     demo_pin,
+    digit_groups,
     normalize,
 )
 
@@ -19,6 +20,12 @@ TODAY = date(2030, 1, 31)
     "pin",
     [
         "110 001",
+        "one one triple zero 1",
+        "one one double zero zero one",
+        "double ek triple shunya 1",
+        "double 1 triple 0 ek",
+        "डबल एक ट्रिपल ज़ीरो एक",
+        "डबल १ ट्रिपल ० १",
         "one one zero zero zero one",
         "११०००१",
         "एक एक शून्य शून्य शून्य एक",
@@ -107,3 +114,40 @@ def test_replace_solo_test_but_clarify_multiple():
     draft = draft.revise("mother CBC", TODAY)
     with pytest.raises(Clarify):
         draft.revise("replace mother test with HbA1c", TODAY)
+
+
+@pytest.mark.parametrize(
+    "phrase,expected",
+    [
+        ("double zero", "00"),
+        ("Double five", "55"),
+        ("TRIPLE nine", "999"),
+        ("डबल शून्य", "00"),
+        ("triple do", "222"),
+        ("डबल ० triple paanch", "00555"),
+    ],
+)
+def test_repeated_digit_groups(phrase, expected):
+    assert digit_groups(normalize(phrase)) == [expected]
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "double",
+        "triple 12",
+        "double double ek triple zero one",
+        "one one triple zero",
+        "double one triple zero one two",
+    ],
+)
+def test_do_not_guess_repeated_pin(phrase):
+    assert demo_pin("demo PIN " + phrase) is None
+    with pytest.raises(Clarify):
+        Draft().revise("PIN " + phrase, TODAY)
+
+
+def test_repeated_pin_with_time():
+    draft = Draft().revise("PIN double ek triple zero 1 9 baje", TODAY)
+    assert draft.pin == "110001" and draft.hour == 9
+    assert demo_pin("bank demo PIN double one triple zero one") is None

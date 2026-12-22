@@ -8,6 +8,10 @@ import math
 import os
 import random
 import re
+import selectors
+import subprocess
+import sys
+import time
 import wave
 from array import array
 from contextlib import aclosing
@@ -26,6 +30,9 @@ from aira.telemetry import STT_PER_MIN
 from scripts.bench_cases import CASES, DAY, Case
 from scripts.benchmark import metadata, rate, replay, save, summarize
 from scripts.vad_check import RATE, count_segments
+
+RECORD_SECONDS = 16
+TAKE_TIMEOUT = 20
 
 
 def distance(a, b):
@@ -118,25 +125,36 @@ async def audio_suite():
     }
 
 
-async def human_rows(model):
-    human = []
-    for manifest in sorted(Path("recordings").glob("*/manifest.json")):
-        session = json.loads(manifest.read_text())
+def saved_takes():
+    """Use the same recording validation for resume and local scoring."""
+    cases = {case.name: case for case in CASES}
+    for path in sorted(Path("recordings").glob("*/manifest.json")):
+        session = json.loads(path.read_text())
         if session.get("consent") != "self, local only":
             continue
         for item in session["clips"]:
-            case = next(c for c in CASES if c.name == item["source"])
-            count = await count_segments(
-                model, read(manifest.parent / (case.name + ".wav"))
-            )
-            human.append(
-                {
-                    "source": case.name,
-                    "split": case.split,
-                    "kind": "human",
-                    "segments": count,
-                }
-            )
+            case = cases.get(item["source"])
+            if not case or case.split != item["split"]:
+                continue
+            try:
+                samples = read(path.parent / f"{case.name}.wav")
+            except (FileNotFoundError, wave.Error, ValueError, EOFError):
+                continue
+            if len(samples) == RATE * RECORD_SECONDS and any(samples):
+                yield case, samples
+
+
+async def human_rows(model):
+    human = []
+    for case, samples in saved_takes():
+        human.append(
+            {
+                "source": case.name,
+                "split": case.split,
+                "kind": "human",
+                "segments": await count_segments(model, samples),
+            }
+        )
     return human
 
 
@@ -151,53 +169,131 @@ async def check_recordings():
     save({"run": metadata(), "rows": rows}, "human-vad")
 
 
+def pending_prompts(split):
+    cases = [case for case in CASES if case.split == split]
+    saved = {case.name for case, _ in saved_takes() if case.split == split}
+    return [(i, case) for i, case in enumerate(cases, 1) if case.name not in saved]
+
+
+def capture_take():
+    # A native device read or close can block even after Ctrl+C. Keep the
+    # deadline and terminal in the parent, and keep unsaved audio in RAM.
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("record_take.py")),
+        str(RATE),
+        str(RECORD_SECONDS),
+    ]
+    deadline = time.monotonic() + TAKE_TIMEOUT
+    data = bytearray()
+    started = None
+    last_tick = None
+    print("Opening microphone...", flush=True)
+    with subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
+    ) as proc:
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                while True:
+                    now = time.monotonic()
+                    remaining = deadline - now
+                    if remaining <= 0:
+                        raise TimeoutError
+                    if started is not None and int(now - started) != last_tick:
+                        last_tick = int(now - started)
+                        seconds = RECORD_SECONDS - last_tick
+                        status = f"{seconds}s left" if seconds > 0 else "Finishing..."
+                        print(
+                            f"\r{status}  (timeout in {math.ceil(remaining)}s)    ",
+                            end="",
+                            flush=True,
+                        )
+                    if not selector.select(min(1, remaining)):
+                        continue
+                    chunk = os.read(proc.stdout.fileno(), 65536)
+                    if not chunk:
+                        break
+                    if started is None:
+                        if chunk[:1] != b"R":
+                            return None
+                        started = time.monotonic()
+                        print("Recording now. Read the prompt once.", flush=True)
+                        chunk = chunk[1:]
+                    data.extend(chunk)
+            result = proc.wait(timeout=max(0, deadline - time.monotonic()))
+        except (TimeoutError, subprocess.TimeoutExpired):
+            print(f"\nTimed out after {TAKE_TIMEOUT}s. Take discarded.")
+            return None
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            print()
+    if result or len(data) != RATE * RECORD_SECONDS * 2 or not any(data):
+        print("Microphone failed or capture was empty or incomplete.")
+        return None
+    print("Recording stopped.")
+    return data
+
+
 def record(split):
     """Manual, local collection. Only the fixed synthetic prompts are permitted."""
     import uuid
 
-    import sounddevice as sd
-
+    pending = pending_prompts(split)
+    if not pending:
+        print(f"All {split} prompts already saved.")
+        return
+    total = sum(case.split == split for case in CASES)
     print("Read only the fictional prompts. No names, real addresses or bystanders.")
     print(
         "Private files on this Mac. No uploads. Delete the session folder to withdraw."
     )
+    print(f"{total - len(pending)}/{total} saved. Next prompt {pending[0][0]}/{total}.")
     if (
         input("Type I CONSENT to record your own voice for local tests: ")
         != "I CONSENT"
     ):
         return
     folder = Path("recordings") / uuid.uuid4().hex
-    folder.mkdir(mode=0o700, parents=True)
     manifest = {"consent": "self, local only", "clips": []}
-    for case in CASES:
-        if case.split != split:
-            continue
-        print(case.utterance)
-        if input("Enter to record 12 seconds, q to end: ").lower() == "q":
+    for index, case in pending:
+        action = "record"
+        while True:
+            print(f"[{index}/{total}] {case.utterance}")
+            if (
+                input(f"Enter to {action} {RECORD_SECONDS} seconds, q to end: ").lower()
+                == "q"
+            ):
+                return
+            action = "retry"
+            try:
+                data = capture_take()
+            except KeyboardInterrupt:
+                print("Take cancelled.")
+                continue
+            if data is None:
+                continue
+            choice = input(
+                "KEEP to save, r to retry, q to quit, Enter to skip: "
+            ).strip()
+            if choice.lower() == "q":
+                return
+            if choice.lower() == "r":
+                continue
+            if choice == "KEEP":
+                folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with wave.open(str(folder / (case.name + ".wav")), "wb") as f:
+                    f.setparams((1, 2, RATE, 0, "NONE", ""))
+                    f.writeframes(data)
+                manifest["clips"].append(
+                    {"source": case.name, "kind": "human", "split": split}
+                )
+                temp = folder / "manifest.tmp"
+                temp.write_text(json.dumps(manifest, indent=2))
+                temp.replace(folder / "manifest.json")
+                print(f"Saved in {folder}")
             break
-        with sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16") as mic:
-            print("Recording now. Read the prompt once.", flush=True)
-            data = bytearray()
-            overflow = False
-            for _ in range(120):
-                pcm, missed = mic.read(RATE // 10)
-                data.extend(pcm)
-                overflow |= missed
-        print("Recording stopped.")
-        if overflow or not any(data):
-            print("Discarding empty or incomplete capture.")
-            continue
-        if input("Type KEEP to save, anything else to discard: ") != "KEEP":
-            continue
-        with wave.open(str(folder / (case.name + ".wav")), "wb") as f:
-            f.setparams((1, 2, RATE, 0, "NONE", ""))
-            f.writeframes(data)
-        manifest["clips"].append({"source": case.name, "kind": "human", "split": split})
-        (folder / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    if not manifest["clips"]:
-        folder.rmdir()
-    else:
-        print(folder)
 
 
 async def recognize(model, samples):

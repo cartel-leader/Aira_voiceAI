@@ -32,6 +32,7 @@ DIGITS = {
     "nau",
     "शून्य",
     "जीरो",
+    "ज़ीरो",
     "एक",
     "दो",
     "तीन",
@@ -43,6 +44,7 @@ DIGITS = {
     "आठ",
     "नौ",
 }
+REPEATS = {"double": 2, "डबल": 2, "triple": 3, "ट्रिपल": 3, "ट्रिप्पल": 3}
 PIN = re.compile(r"(?:^|\s)(?:pin|पिन|postal)\s*(?:code|कोड)?(?:\s|$)")
 
 
@@ -53,9 +55,27 @@ def words(text):
     ).split()
 
 
+def expand_digits(tokens):
+    """Expand only a single spoken digit, keeping zeroes and word boundaries."""
+    expanded = []
+    for token in tokens:
+        if (
+            expanded
+            and expanded[-1] in REPEATS
+            and (token in DIGITS or (len(token) == 1 and token.isdecimal()))
+        ):
+            count = REPEATS[expanded.pop()]
+            expanded.extend([token] * count)
+        else:
+            expanded.append(token)
+    return expanded
+
+
 def endpoint_delay(text):
     """Allow a bounded pause inside a six-digit PIN or a spoken number."""
-    tokens = words(text)
+    tokens = expand_digits(words(text))
+    if tokens and tokens[-1] in REPEATS:
+        return DIGIT_DELAY
     count = 0
     for token in reversed(tokens):
         if token.isdecimal():

@@ -10,12 +10,12 @@ from aira.details import (
     PEOPLE_HI,
     Clarify,
     Draft,
+    appointment_hour,
     catalog_answer,
     contains,
     digit_groups,
     entities,
     normalize,
-    parse_tests,
     postal_pin,
 )
 from aira.lab import (
@@ -152,7 +152,36 @@ TEST_FRAGMENTS = {
 }
 
 
-def needs_classifier(text, intent, names):
+def has_visit_details(raw, text):
+    """A test plus a slot or postal PIN can be a request without the word book."""
+    if contains(
+        text,
+        "today",
+        "tomorrow",
+        "aaj",
+        "kal",
+        "parso",
+        "आज",
+        "कल",
+        "परसों",
+        "pin",
+        "postal",
+        "pincode",
+        "पिन",
+        "पिनकोड",
+    ) or re.search(r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}", raw):
+        return True
+    if any(len(group) == 6 for group in digit_groups(text)):
+        return True
+    try:
+        return appointment_hour(raw) is not None
+    except Clarify:
+        # An invalid slot still belongs to the booking flow. Draft.revise
+        # preserves the other fields and requests a valid time.
+        return True
+
+
+def needs_classifier(text, intent, names, scheduled):
     """Keep identifiers and routine field updates out of the model."""
     if contains(
         text,
@@ -178,26 +207,9 @@ def needs_classifier(text, intent, names):
         return intent == "details" and contains(
             text, "why", "मतलब", "meaning", "कैसे", "how", "what is", "क्या है"
         )
+    if scheduled and intent in {"book", "details"}:
+        return False
     if intent == "details":
-        if contains(
-            text,
-            "today",
-            "tomorrow",
-            "aaj",
-            "kal",
-            "parso",
-            "आज",
-            "कल",
-            "परसों",
-            "baje",
-            "बजे",
-            "am",
-            "pm",
-            "morning",
-            "subah",
-            "सुबह",
-        ):
-            return False
         return not (digit_groups(text) and len(text.split()) <= 2)
     if intent == "book" and contains(
         text,
@@ -343,6 +355,13 @@ def route(text: str) -> Intent:
         "get my",
         "collection",
         "ghar",
+        "test kar do",
+        "test kar dena",
+        "test karo",
+        "test कर दो",
+        "टेस्ट कर दो",
+        "टेस्ट कर देना",
+        "टेस्ट करो",
         "karwana",
         "karwa",
         "karana",
@@ -406,13 +425,31 @@ class Desk:
         self.last_pin = None
         self.unavailable = None
         self.focus = ()
-        self.focus_tests = {}
+        self.quote: Draft | None = None
         self.patient = None
         self.hindi = False
         self.previous = None
 
     def say(self, english, hindi):
         return hindi if self.hindi else english
+
+    def ask_for(self, missing):
+        if missing == "collection date" and self.draft.hour is not None:
+            hour = self.draft.hour
+            tests = tuple(
+                dict.fromkeys(t for group in self.draft.tests.values() for t in group)
+            )
+            prompt = self.say(
+                f"I have {', '.join(tests)} at {hour} AM. What collection date works for you?",
+                f"{', '.join(tests)} के लिए सुबह {hour} बजे का समय नोट कर लिया। किस दिन आना है?",
+            )
+            if prompt != self.previous:
+                return prompt
+            return self.say(
+                "I just need the date. Today, tomorrow or another day?",
+                "बस तारीख बताइए। आज, कल या किसी और दिन?",
+            )
+        return FIELDS[missing][self.hindi]
 
     def playback(self, key, text, interrupted):
         """Only the current complete spoken proposal can arm confirmation."""
@@ -425,7 +462,7 @@ class Desk:
         self.action = self.identity = self.version = self.pending = self.played = None
         self.draft = Draft()
         self.focus = ()
-        self.focus_tests = {}
+        self.quote = None
         self.unavailable = None
         self.patient = None
         self.last_pin = None
@@ -499,7 +536,7 @@ class Desk:
                 return await self.propose(prior.change)
             if self.action == "book":
                 if missing := self.draft.missing():
-                    return FIELDS[missing][self.hindi]
+                    return self.ask_for(missing)
                 if text in YES and self.unavailable is None:
                     # A side question invalidated the earlier consent. Read back
                     # again and require another confirmation after playout.
@@ -536,7 +573,7 @@ class Desk:
             )
             self.unavailable = missing
             self.focus = ()
-            self.focus_tests = {}
+            self.quote = None
             return unavailable(missing, self.hindi, repeated=repeated)
         followup = text in TEST_FRAGMENTS or text in {
             "book it",
@@ -591,6 +628,7 @@ class Desk:
                     f"आप {name or 'वो टेस्ट'} कराना चाहते हैं। यहाँ वो नहीं होता। हमारे पास CBC, Thyroid profile और HbA1c हैं।",
                 )
             return unavailable(self.unavailable, self.hindi, repeated=True)
+        scheduled = has_visit_details(raw, text)
         if text in {
             "repeat",
             "repeat that",
@@ -601,7 +639,11 @@ class Desk:
             "रिपीट करो",
         }:
             intent = "repeat"
-        elif not followup and classify and needs_classifier(text, intent, names):
+        elif (
+            not followup
+            and classify
+            and needs_classifier(text, intent, names, scheduled)
+        ):
             decision = await classify(raw)
             if decision == "details" and not names and not self.action:
                 return LINES["clarify"][self.hindi]
@@ -633,30 +675,41 @@ class Desk:
         if intent == "unavailable":
             self.unavailable = ""
             self.focus = ()
-            self.focus_tests = {}
+            self.quote = None
             return unavailable("", self.hindi)
         if intent in LINES:
             return LINES[intent][self.hindi]
-        if names:
-            self.unavailable = None
-            self.focus = names
-            self.focus_tests = {}
-            if not self.action and intent in {"details", "catalog"}:
-                self.focus_tests = parse_tests(text, {})
-        if intent == "catalog" or (names and intent == "details" and not self.action):
-            return catalog_answer(text, hindi=self.hindi, context=self.focus)
+        if (
+            not self.action
+            and intent == "details"
+            and scheduled
+            and (names or self.quote)
+        ):
+            intent = "book"
         if not names and self.focus and text in TEST_FRAGMENTS:
             intent = "book"
-        if (
-            not names
-            and intent == "book"
-            and self.focus
-            and not self.action
-            and followup
-        ):
-            if not self.focus_tests:
-                return FIELDS["test name for each person"][self.hindi]
-            self.draft = self.draft.model_copy(update={"tests": self.focus_tests})
+        if not self.action and intent == "book" and self.quote:
+            # Reuse the quoted visit only for the same tests and patient.
+            # The new turn can override any slot field before read-back.
+            relatives = {t for t in entities(text) if t in PEOPLE and t != "self"}
+            if (not names or names == self.focus) and (
+                not relatives or relatives == set(self.quote.tests)
+            ):
+                self.draft = self.quote
+            self.quote = None
+        if names:
+            self.unavailable = None
+            previous = self.quote if names == self.focus else None
+            self.focus = names
+            self.quote = None
+            if not self.action and intent in {"details", "catalog"}:
+                # A price question can contain slot details, but is never consent.
+                today = self.clock().astimezone(IST).date()
+                self.quote = self.draft.revise(raw, today, repair=True)
+                if previous and self.quote.tests == previous.tests and not scheduled:
+                    self.quote = previous
+        if intent == "catalog" or (names and intent == "details" and not self.action):
+            return catalog_answer(text, hindi=self.hindi, context=self.focus)
         if not names and not self.action and text in TEST_FRAGMENTS and not self.focus:
             if intent == "book":
                 self.action = "book"
@@ -688,6 +741,8 @@ class Desk:
             self.last_pin = pin
             if not self.action:
                 self.draft = self.draft.model_copy(update={"pin": pin})
+                if self.quote:
+                    self.quote = self.quote.model_copy(update={"pin": pin})
             return (
                 self.say(
                     "Home collection is available there.", "जी, वहाँ होम कलेक्शन उपलब्ध है।"
@@ -769,19 +824,6 @@ class Desk:
         if intent == "book" and not self.action:
             self.action = "book"
         if (
-            self.action is None
-            and self.focus_tests
-            and intent == "details"
-            and (
-                digit_groups(text)
-                or contains(text, "kal", "aaj", "tomorrow", "today", "कल", "आज")
-            )
-        ):
-            # A date or PIN after a quote starts a draft only. Consent still
-            # requires a complete readback of the person, tests and slot.
-            self.draft = self.draft.model_copy(update={"tests": self.focus_tests})
-            self.action = "book"
-        if (
             self.action == "reschedule"
             and self.identity
             and contains(text, "reference", "booking id", "रेफरेंस")
@@ -823,11 +865,12 @@ class Desk:
             and updated.hour is None
         ):
             self.draft = updated
+            self.last_pin = updated.pin
             return FIELDS["time from 8 to 11 AM IST"][self.hindi]
 
         if updated == self.draft and intent != "book":
             if self.action == "book" and (missing := self.draft.missing()):
-                return FIELDS[missing][self.hindi]
+                return self.ask_for(missing)
             return LINES["clarify"][self.hindi]
         self.draft = updated
         self.last_pin = updated.pin
@@ -838,7 +881,7 @@ class Desk:
                 "होम कलेक्शन के लिए कौन सा टेस्ट बुक करना है?",
             )
         if missing := self.draft.missing():
-            return FIELDS[missing][self.hindi]
+            return self.ask_for(missing)
         return await self.propose(
             Change(
                 action=self.action,

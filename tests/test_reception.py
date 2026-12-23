@@ -282,3 +282,79 @@ def test_confirmation_after_price_question_requires_another_readback(tmp_path):
         assert commands == ["check", "check", "apply"]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "मेरा ८ बजे CBC का टेस्ट कर दो, पिन कोड 110002 है",
+        "CBC at eight, postal PIN 110002",
+        "mera CBC 8 baje PIN one one zero zero zero two",
+        "मेरा 8 बजे CBC का test कर दो मेरा PIN code है 110002",
+        "CBC 8:00, 110002",
+    ],
+)
+def test_test_time_and_pin_need_only_the_date(request_text, tmp_path):
+    async def run():
+        agent = caller()
+        lab = Lab(tmp_path / "memory.sqlite")
+        now = datetime(2030, 1, 1, 12, tzinfo=IST)
+        commands = []
+
+        async def send(command):
+            commands.append(command.kind)
+            return lab.run(command, now=now)
+
+        agent.desk = Desk(send, clock=lambda: now)
+        first = await ask(agent, request_text)
+        assert "CBC" in first and "8" in first
+        assert "किस दिन" in first or "date" in first
+        assert "350" not in first
+        for repeat in ("मेरी 8:00 बजे की बुकिंग कर दो", "CBC"):
+            answer = await ask(agent, repeat)
+            assert "तारीख" in answer or "किस दिन" in answer
+            assert agent.desk.draft.pin == "110002"
+            assert agent.desk.draft.hour == 8
+            assert agent.desk.draft.tests == {"self": ("CBC",)}
+        assert commands == []
+        readback = await ask(agent, "कल")
+        assert "02 Jan 2030" in readback and "8 AM" in readback
+        assert "1 1 0 0 0 2" in readback and "CBC" in readback
+        assert commands == ["check"]
+        proposal = agent.desk.pending
+        agent.desk.playback(proposal.key, readback, False)
+        agent.heard = proposal.key
+        assert "बुकिंग हो गई" in await ask(agent, "confirm")
+        assert commands == ["check", "apply"]
+
+    asyncio.run(run())
+
+
+def test_quoted_details_follow_the_booking_but_not_a_new_call():
+    async def run():
+        agent = caller()
+        price = await ask(agent, "CBC ka price kya hai, 8 baje PIN 110002")
+        assert "350" in price and not agent.desk.pending and not agent.desk.action
+        assert "350" in await ask(agent, "CBC का दाम फिर बताना")
+        assert "किस दिन" in await ask(agent, "मेरी 9 बजे की बुकिंग कर दो")
+        assert agent.desk.draft.hour == 9
+        assert agent.desk.draft.pin == "110002"
+        assert agent.desk.draft.tests == {"self": ("CBC",)}
+        await ask(agent, "Thyroid ka price")
+        assert agent.desk.draft.tests == {"self": ("CBC",)}
+        assert "test" in await ask(caller(), "Book tomorrow at 8")
+        await ask(agent, "discard")
+        assert "test" in await ask(agent, "Book tomorrow at 8")
+        assert agent.desk.draft.pin is None
+
+    asyncio.run(run())
+
+
+def test_pin_is_recalled_while_waiting_for_a_time():
+    async def run():
+        agent = caller()
+        assert "time" in await ask(agent, "CBC tomorrow PIN 110002")
+        assert "1 1 0 0 0 2" in await ask(agent, "Repeat my postal PIN")
+        assert agent.desk.draft.missing() == "time from 8 to 11 AM IST"
+
+    asyncio.run(run())

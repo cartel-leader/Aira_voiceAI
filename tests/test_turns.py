@@ -113,3 +113,9 @@ def test_corrections_are_not_backchannels(text):
 def test_no_model_turn_for_non_speech(text):
     policy = TurnPolicy(SimpleNamespace(on=lambda *a: None))
     assert not policy.accept(text, final=True)
+
+
+@pytest.mark.parametrize("prefix", ["मुझे सीबीसी का", "mujhe ECG ka", "मम्मी के"])
+def test_allow_a_pause_before_the_rest_of_the_request(prefix):
+    assert endpoint_delay(prefix) > NORMAL_DELAY
+    assert endpoint_delay(prefix + " test करवाना है") == NORMAL_DELAY

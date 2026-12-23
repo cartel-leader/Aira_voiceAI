@@ -6,7 +6,9 @@ from uuid import UUID, uuid4
 
 from aira.details import (
     CATALOG,
+    ECG,
     PEOPLE,
+    UNSUPPORTED,
     Clarify,
     Draft,
     catalog_answer,
@@ -73,6 +75,53 @@ ERRORS = {
 VERIFY = "Please say your six-digit demo booking reference and four-digit demo code."
 UNCERTAIN = "I couldn't verify the result. Please say check again. Don't book twice."
 HELP = "Please ask about demo tests, home collection, a report or a simulated callback."
+
+
+TEST_MENU = (
+    "Which test would you like? This demo offers CBC, Thyroid profile and HbA1c."
+)
+ECG_UNAVAILABLE = (
+    "ECG isn't available in this demo. We offer CBC, Thyroid profile and HbA1c."
+)
+ECG_FOLLOWUP = "I can't book ECG here. Say callback to request a simulated follow-up."
+RECOVER = "Sorry, I misunderstood. Which test were you asking about?"
+ECG_CONTINUATION = "You wanted to book ECG. This demo doesn't offer it."
+EDIT_HELP = "Please clarify which detail to change. No changes made."
+
+
+TEST_FRAGMENTS = {
+    "test",
+    "टेस्ट",
+    "test karwana hai",
+    "test करवाना है",
+    "टेस्ट करवाना है",
+    "test karana hai",
+    "टेस्ट कराना है",
+    "test कराना है",
+    "करवाना है",
+    "karwana hai",
+}
+
+
+def off_topic(text):
+    # A form of address or complaint alone does not identify a patient.
+    if any(token in CATALOG for token in entities(text)):
+        return False
+    return contains(
+        text,
+        "pagal",
+        "पागल",
+        "teri",
+        "तेरी",
+        "tumhari",
+        "तुम्हारी",
+        "समझ नहीं",
+        "samajh nahi",
+        "गलत समझा",
+        "गलत समझी",
+        "you misunderstood",
+        "what do you mean",
+    ) or text in {"bhai", "भाई"}
 
 
 class Proposal(Tool):
@@ -194,6 +243,8 @@ class Desk:
         self.played = None
         self.in_flight = None
         self.last_pin = None
+        self.last_ecg = False
+        self.recovering = False
 
     def playback(self, key, text, interrupted):
         """Only the current complete spoken proposal can arm confirmation."""
@@ -230,6 +281,8 @@ class Desk:
         text = normalize(raw)
         if self.in_flight:
             return self.outcome(await self.send(Receipt(key=self.in_flight)))
+        previous_ecg, self.last_ecg = self.last_ecg, False
+        was_recovering, self.recovering = self.recovering, False
         prior, played = self.pending, self.played
         self.pending = self.played = None
         if text in YES and prior and prior.key == played == heard:
@@ -255,6 +308,21 @@ class Desk:
             return await self.propose(prior.change)
         try:
             intent = route(text)
+            # A split request can arrive as "ECG ka" and then "test karwana hai".
+            # Never turn a missing catalog entry into an edit or a partial booking.
+            if intent in {"book", "details", "catalog", "reschedule"}:
+                if contains(text, *ECG) or (previous_ecg and text in TEST_FRAGMENTS):
+                    self.last_ecg = True
+                    if previous_ecg and text in TEST_FRAGMENTS:
+                        return ECG_CONTINUATION
+                    return ECG_FOLLOWUP if previous_ecg else ECG_UNAVAILABLE
+                if contains(text, *UNSUPPORTED) and intent != "catalog":
+                    return "That test isn't available in this demo. " + TEST_MENU
+            if intent == "details" and off_topic(text):
+                self.recovering = not was_recovering
+                return HELP if was_recovering else RECOVER
+            if not self.action and text in TEST_FRAGMENTS:
+                return TEST_MENU
             if (
                 intent == "details"
                 and classify
@@ -282,7 +350,9 @@ class Desk:
                 if not self.action:
                     self.action = "coverage"
                 self.last_pin = None
-                return "Please repeat the demo postal PIN in two groups of three digits."
+                return (
+                    "Please repeat the demo postal PIN in two groups of three digits."
+                )
             if not pin:
                 if not self.action:
                     self.action = "coverage"
@@ -355,13 +425,17 @@ class Desk:
             return "Please start the change again for that reference."
         updated = self.draft.revise(raw, today, repair=True)
         if self.action in {"book", "reschedule"} and updated.tests and not updated.pin:
-            repeated = self.draft.tests and not self.draft.pin and any(
-                len(group) >= 5 for group in digit_groups(text)
+            repeated = (
+                self.draft.tests
+                and not self.draft.pin
+                and any(len(group) >= 5 for group in digit_groups(text))
             )
             self.draft = updated
             self.last_pin = None
             if repeated:
-                return "Please repeat the demo postal PIN in two groups of three digits."
+                return (
+                    "Please repeat the demo postal PIN in two groups of three digits."
+                )
             return "Please give the six-digit demo postal PIN, one digit at a time."
         if (
             self.action in {"book", "reschedule"}
@@ -375,7 +449,9 @@ class Desk:
         if updated == self.draft and not contains(
             text, "repeat", "दोहराओ", "रिपीट", "book", "बुक"
         ):
-            return "Please clarify which detail to change. No changes made."
+            if not self.draft.tests and self.action in {None, "book"}:
+                return TEST_MENU
+            return EDIT_HELP
         self.draft = updated
         self.last_pin = updated.pin
         if not self.action:

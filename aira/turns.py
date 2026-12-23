@@ -86,6 +86,9 @@ def endpoint_delay(text):
             break
     if count >= 6:
         return NORMAL_DELAY
+    # A dangling possessive often precedes the test or another family member.
+    if len(tokens) > 1 and tokens[-1] in {"ka", "ki", "ke", "का", "की", "के"}:
+        return 1.2
     joined = " ".join(tokens)
     if (
         tokens

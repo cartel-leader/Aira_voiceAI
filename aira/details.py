@@ -141,7 +141,19 @@ ALIASES = {
 }
 NEGATE = ("nahi", "nahin", "नहीं", "नही", "instead", "हटाओ", "hatao", "remove")
 PEOPLE = {"self": "You", "mother": "Mother", "father": "Father"}
+FAMILY_LIMIT = "The demo supports you, mother and father only."
+ECG = (
+    "ecg",
+    "e c g",
+    "ईसीजी",
+    "ई सी जी",
+    "इसीजी",
+    "इ सी जी",
+    "ekg",
+    "electrocardiogram",
+)
 UNSUPPORTED = (
+    *ECG,
     "mri",
     "एमआरआई",
     "lft",
@@ -313,8 +325,23 @@ class Draft(Tool):
             *UNSUPPORTED,
         ):
             raise Clarify("Please clarify the exact demo test before we continue.")
-        if contains(text, "sister", "brother", "wife", "husband", "बहन", "भाई", "पत्नी"):
-            raise Clarify("The demo supports you, mother and father only.")
+        # "Bhai, mera CBC" addresses the listener. "Bhai ka CBC" names a patient.
+        family_text = re.sub(
+            r"^(?:bhai|भाई) (?=mera |मेरे |मेरा |मुझे |meri |मेरी |mujhe )", "", text
+        )
+        if contains(
+            family_text,
+            "sister",
+            "brother",
+            "wife",
+            "husband",
+            "बहन",
+            "भाई",
+            "bhai",
+            "behen",
+            "पत्नी",
+        ):
+            raise Clarify(FAMILY_LIMIT)
         if contains(
             text,
             "monday",

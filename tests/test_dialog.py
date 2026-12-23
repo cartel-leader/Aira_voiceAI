@@ -281,3 +281,59 @@ def test_incomplete_coverage_and_repeated_pin(lab):
         assert not stored(lab)
 
     asyncio.run(run())
+
+
+def test_split_ecg_then_recovery(lab):
+    from unittest.mock import AsyncMock
+
+    from aira.lab_voice import spoken_hinglish
+
+    async def run():
+        call = desk(lab)
+        classify = AsyncMock(return_value="book")
+        replies = []
+        for text in ("mujhe e c g ka", "टेस्ट करवाना है।", "ईसीजी"):
+            answer = await call.respond(text, classify=classify)
+            spoken = spoken_hinglish(answer)
+            assert "ECG" in spoken and "नहीं" in spoken
+            assert not call.pending and not call.action
+            replies.append(spoken)
+        assert len(set(replies)) == 3
+        assert "callback" in replies[-1]
+        classify.assert_not_awaited()
+        assert "PIN" in await call.respond("भाई मेरा CBC घर पे बुक करो")
+        assert call.draft.tests == {"self": ("CBC",)}
+        assert not stored(lab)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("name", ["ECG", "ईसीजी", "ई सी जी", "E.C.G.", "EKG"])
+def test_ecg_never_silently_books_a_subset(lab, name):
+    async def run():
+        call = desk(lab)
+        reply = await call.respond(START + " and " + name + " " + PIN)
+        assert "ECG" in reply and not call.draft.tests
+        await call.respond(START + " " + PIN)
+        old = hear(call)
+        assert "ECG" in await call.respond("change test to " + name)
+        await call.respond("confirm", heard=old)
+        assert not stored(lab)
+
+    asyncio.run(run())
+
+
+def test_addressing_the_agent_is_not_a_family_booking(lab):
+    async def run():
+        call = desk(lab)
+        previous = None
+        for text in ("भाई", "तुम गलत समझी भाई", "behen what do you mean"):
+            answer = await call.respond(text)
+            assert "mother and father" not in answer and answer != previous
+            previous = answer
+            assert not call.action
+        for text in ("भाई का CBC बुक करो", "bhai ka CBC book karo"):
+            assert "mother and father" in await call.respond(text)
+            assert not call.draft.tests
+
+    asyncio.run(run())

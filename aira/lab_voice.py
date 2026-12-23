@@ -6,8 +6,18 @@ from contextlib import aclosing
 from livekit import agents
 from livekit.agents import llm
 
-from aira.details import contains, normalize
-from aira.dialog import Desk, Intent
+from aira.details import FAMILY_LIMIT, contains, normalize
+from aira.dialog import (
+    ECG_CONTINUATION,
+    ECG_FOLLOWUP,
+    ECG_UNAVAILABLE,
+    EDIT_HELP,
+    HELP,
+    RECOVER,
+    TEST_MENU,
+    Desk,
+    Intent,
+)
 from aira.lab import Tool
 from aira.providers import MAX_CHARS
 from aira.streaming import Receptionist
@@ -112,7 +122,18 @@ class LabAgent(Receptionist):
             await super().on_user_turn_completed(turn_ctx, new_message)
             raw = new_message.text_content or ""
             self.hinglish |= any("\u0900" <= ch <= "\u097f" for ch in raw) or contains(
-                normalize(raw), "mera", "mummy", "hai", "kal", "baje", "karna", "karo"
+                normalize(raw),
+                "mera",
+                "mummy",
+                "hai",
+                "kal",
+                "baje",
+                "karna",
+                "karo",
+                "mujhe",
+                "karwana",
+                "bhai",
+                "ka",
             )
             answer = await self.desk.respond(raw, heard=heard, classify=self.classify)
             if self.hinglish:
@@ -139,6 +160,35 @@ class LabAgent(Receptionist):
 def spoken_hinglish(text):
     # Render the same validated fields without a second generative rewrite.
     for source, target in (
+        (
+            ECG_CONTINUATION,
+            "जी, आप ECG करवाना चाहते हैं। यहाँ ECG की बुकिंग नहीं होती।",
+        ),
+        (
+            ECG_UNAVAILABLE,
+            "इस demo में ECG उपलब्ध नहीं है। यहाँ CBC, Thyroid profile और HbA1c हैं।",
+        ),
+        (
+            ECG_FOLLOWUP,
+            "ECG यहाँ बुक नहीं हो सकता। Demo callback की request के लिए callback बोलिए।",
+        ),
+        (RECOVER, "माफ़ कीजिए, मैं ठीक से समझ नहीं पाई। आप किस test के बारे में पूछ रहे थे?"),
+        (FAMILY_LIMIT, "इस demo में आप अपने लिए, मम्मी या पापा के लिए बुक कर सकते हैं।"),
+        (EDIT_HELP, "क्या बदलना है, test, तारीख या समय? अभी कोई बदलाव नहीं हुआ।"),
+        (
+            HELP,
+            "मैं demo tests, home collection और report status में मदद कर सकती हूँ। आपको क्या जानना है?",
+        ),
+        ("That test isn't available in this demo. ", "इस demo में वह test उपलब्ध नहीं है। "),
+        (TEST_MENU, "आपको कौन सा test चाहिए? यहाँ CBC, Thyroid profile और HbA1c हैं।"),
+        (
+            "Save a simulated callback request only? Say confirm.",
+            "Demo callback की request सेव करूँ? सही है तो confirm बोलिए।",
+        ),
+        (
+            "Demo callback request saved. No call or transfer was made.",
+            "Demo request सेव हो गई। कोई असली कॉल नहीं आएगी।",
+        ),
         (
             "Please repeat the demo postal PIN in two groups of three digits.",
             "Demo postal PIN तीन तीन अंक करके फिर से बोलिए।",

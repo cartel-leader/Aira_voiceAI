@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="340" viewBox="0 0 1000 340" role="img" aria-labelledby="title desc">
+  <title id="title">Aira task completion and interruption latency</title>
+  <desc id="desc">Seven of ten synthetic speech tasks completed on the first pass, rising to nine after clarification. Median stop time fell from 694 to 229 milliseconds in one matched replay with two interruptions per setting.</desc>
+  <rect width="1000" height="340" rx="18" fill="#0e2133"/>
+  <path d="M500 32V308" stroke="#334b5e" stroke-width="1.5"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#f4f9ff">
+    <g fill="#59e3cc" font-size="15" font-weight="bold" letter-spacing="2">
+      <text x="36" y="44">01  /  TASK COMPLETION</text>
+      <text x="536" y="44">02  /  INTERRUPTION</text>
+    </g>
+    <g font-size="28" font-weight="bold">
+      <text x="36" y="84">2 more tasks completed</text>
+      <text x="536" y="84">Median stop time fell 465 ms</text>
+    </g>
+    <g font-size="20">
+      <text x="36" y="132">First pass</text>
+      <text x="36" y="210">After clarification</text>
+      <text x="536" y="132">Default threshold</text>
+      <text x="536" y="210">64 ms threshold</text>
+      <g text-anchor="end" font-weight="bold">
+        <text x="464" y="132">7 / 10</text>
+        <text x="464" y="210" fill="#59e3cc">9 / 10</text>
+        <text x="964" y="132">694 ms</text>
+        <text x="964" y="210" fill="#59e3cc">229 ms</text>
+      </g>
+    </g>
+    <g stroke-width="18" fill="none">
+      <path d="M36 157h428 M36 235h428 M536 157h428 M536 235h428" stroke="#273e53"/>
+      <path d="M36 157h299.6 M536 157h371.29" stroke="#91b9ed"/>
+      <path d="M36 235h385.2 M536 235h122.515" stroke="#43d7be"/>
+    </g>
+    <g font-size="16" fill="#aec4d6">
+      <text x="36" y="273">0</text><text x="464" y="273" text-anchor="end">10 tasks</text>
+      <text x="536" y="273">0</text><text x="964" y="273" text-anchor="end">800 ms</text>
+    </g>
+    <g font-size="17" fill="#d5e2ef">
+      <text x="36" y="311">Same 10 synthetic speech cases in both runs</text>
+      <text x="536" y="311">One replay, 2 interruptions per setting</text>
+    </g>
+  </g>
+</svg>

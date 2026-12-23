@@ -125,7 +125,9 @@ Run one launcher at a time. Check TCP ports 8000, 8081, 7880 and UDP 7882. For c
 
 ## Results
 
-**Local regression checks** · Small, labelled experiments on fictional inputs. Browser timings use received audio energy on a single browser clock. They exclude physical speaker playback.
+![Aira benchmarks. Clarification raised task completion from 7 to 9 out of 10 synthetic cases. Median stop time fell from 694 to 229 ms with two interruptions per setting.](assets/aira-benchmarks.svg)
+
+**How to read the charts** · Longer bars mean more completed tasks on the left. Shorter bars mean Aira stopped speaking sooner on the right. The browser measured received audio energy on one clock, before physical speaker playback.
 
 | What was measured | Observed | Scope |
 | :--- | ---: | :--- |

@@ -441,7 +441,7 @@ FRESH = (
         "Thyroid profile cost",
         700,
         "",
-        fact="Thyroid: 700 rupees, blood, 24 hours.",
+        fact="Thyroid costs 700 rupees.",
         split="holdout",
     ),
     Case(
@@ -449,7 +449,7 @@ FRESH = (
         "Coverage PIN four zero zero zero zero one",
         700,
         "",
-        fact="Demo home collection is available there.",
+        fact="Home collection is available there.",
         split="holdout",
     ),
 )

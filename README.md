@@ -97,6 +97,8 @@ Create a private `.env` using [the template](.env.example) and set `SARVAM_API_K
 2. Interrupt with “Ruko, mummy ka thyroid nahi, HbA1c. Aur 9 baje kar do.”
 3. Wait for the complete corrected summary and say “Confirm.” If the slot is full, pick another available time and verify the new summary.
 
+Try a detour before booking. Ask “RBC hota hai?” and then “CBC ka price?” Aira should list the available tests and quote ₹350 for CBC. Ask “How long does the report take?” to check whether the call keeps the test in context. [Conversation tests](tests/test_reception.py) cover language changes, unavailable tests, off-topic questions and stale confirmations without provider calls.
+
 Sarvam receives microphone audio and synthesis text. Ambiguous requests can send the current utterance for classification. Live demo bookings persist in `.local/lab.sqlite`. Recording is disabled in Aira. Check [provider rates](https://www.sarvam.ai/api-pricing) and data policies before use. Only use fictional details.
 
 </details>
@@ -110,7 +112,7 @@ Sarvam receives microphone audio and synthesis text. Ambiguous requests can send
 | `make run` | Play a greeting after the first mic frame. |
 | `make rehearsal` | Launch the browser rehearsal after setup. |
 | `make demo-lab` | Run only the terminal booking replay. |
-| `make live` | Metered open conversation with Sarvam, two replies or 45 seconds. |
+| `make live` | Metered lab Q&A with Sarvam, no booking tools, two replies or 45 seconds. |
 | `make lab` | Start the metered lab directly after setup. |
 
 For the direct live launchers, set `GEMINI_API_KEY` and append `LLM=gemini` to use Gemini for text generation. Sarvam continues to handle speech. The default model is Sarvam 105B Conversations. Each open conversation reply has a 192-token generation budget and 180-character speech limit.

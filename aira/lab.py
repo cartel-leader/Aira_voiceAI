@@ -15,7 +15,17 @@ IST = ZoneInfo("Asia/Kolkata")
 AREAS = {"110001", "110002", "400001"}
 HOURS = (8, 9, 10, 11)
 Test = Literal["CBC", "Thyroid", "HbA1c"]
-Person = Literal["self", "mother", "father"]
+Person = Literal[
+    "self",
+    "mother",
+    "father",
+    "brother",
+    "sister",
+    "wife",
+    "husband",
+    "son",
+    "daughter",
+]
 Ref = Annotated[str, Field(pattern=r"^[0-9]{6}$")]
 
 

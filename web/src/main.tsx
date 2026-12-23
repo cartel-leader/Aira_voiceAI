@@ -53,7 +53,7 @@ function App() {
     <header>
       <div className="brand"><AudioLines size={31} strokeWidth={2.6}/>Aira</div>
       <div className="tools">
-        <span className="badge"><i/>{chat ? lab ? 'Demo lab' : live ? 'Live providers' : 'Rehearsal · ₹0' : mode === 'local' ? 'Local demo' : mode || 'Starting'}</span>
+        <span className="badge"><i/>{chat ? lab ? 'Lab simulation' : live ? 'Live providers' : 'Rehearsal · ₹0' : mode === 'local' ? 'Local demo' : mode || 'Starting'}</span>
         <button className="icon" aria-label="About this call" onClick={() => show('help')}><CircleHelp/></button>
       </div>
     </header>
@@ -83,7 +83,7 @@ function App() {
         {panel === 'help' && <>
           {chat ? <>
             <p>{live ? `Sarvam receives microphone audio and reply text. ${gemini ? 'Gemini' : 'Sarvam'} receives the transcript. Provider policies apply and usage may cost money.` : 'Silero detects speech on your Mac. Your words are not recognized. Both captions and the reply use fixed examples.'}</p>
-            <p>Aira is an AI demo for a fictional lab. Use fictional details only. {lab ? 'Demo changes persist on this Mac. No real visits, calls or medical advice. To check a booking, give its demo reference and the simulation code 2468.' : 'No bookings or medical advice.'}</p>
+            <p>Aira is an AI receptionist for a fictional lab. Use fictional details only. {lab ? 'Bookings stay on this Mac. No real visits, calls or medical advice. To check a booking, give its reference and the simulation code 2468.' : 'No bookings or medical advice.'}</p>
           </> : <><p>Aira is an AI receptionist for a fictional diagnostic lab. This voice check plays one prepared greeting after the worker receives microphone audio.</p>
           <p>Audio stays on this Mac. Recording is off. Use fictional details only. Conversation and bookings are unavailable.</p></>}
         </>}

@@ -44,12 +44,16 @@ def test_signature_correction_and_fresh_confirmation(lab):
         call = desk(lab)
         assert "PIN" in await call.respond(START)
         first = await call.respond(PIN)
-        assert "8 AM" in first and "Mother Thyroid" in first
+        assert "8 AM" in first and "Thyroid for your mother" in first
         old = call.pending.key
         call.playback(old, first[:10], True)
         assert not call.played
         revised = await call.respond(FIX)
-        assert "9 AM" in revised and "You CBC" in revised and "Mother HbA1c" in revised
+        assert (
+            "9 AM" in revised
+            and "CBC for you" in revised
+            and "HbA1c for your mother" in revised
+        )
         assert "Thyroid" not in revised
         call.playback(old, first, False)
         assert not call.played
@@ -123,7 +127,7 @@ def test_status_and_actions_are_verified(lab):
         assert "not ready" in await call.respond(f"{ref} code 2468")
         with sqlite3.connect(lab.path) as db:
             db.execute("UPDATE bookings SET ready=1 WHERE ref=?", (ref,))
-        assert "report ready" in await call.respond(f"report {ref} code 2468")
+        assert "report is ready" in await call.respond(f"report {ref} code 2468")
         await call.respond("reschedule")
         await call.respond(f"{ref} code 2468")
         assert "11 AM" in await call.respond("11 baje")
@@ -286,20 +290,17 @@ def test_incomplete_coverage_and_repeated_pin(lab):
 def test_split_ecg_then_recovery(lab):
     from unittest.mock import AsyncMock
 
-    from aira.lab_voice import spoken_hinglish
-
     async def run():
         call = desk(lab)
         classify = AsyncMock(return_value="book")
         replies = []
         for text in ("mujhe e c g ka", "टेस्ट करवाना है।", "ईसीजी"):
-            answer = await call.respond(text, classify=classify)
-            spoken = spoken_hinglish(answer)
+            spoken = await call.respond(text, classify=classify, hindi=True)
             assert "ECG" in spoken and "नहीं" in spoken
             assert not call.pending and not call.action
             replies.append(spoken)
         assert len(set(replies)) == 3
-        assert "callback" in replies[-1]
+        assert all("callback" not in r and "CBC" in r and "HbA1c" in r for r in replies)
         classify.assert_not_awaited()
         assert "PIN" in await call.respond("भाई मेरा CBC घर पे बुक करो")
         assert call.draft.tests == {"self": ("CBC",)}
@@ -333,7 +334,7 @@ def test_addressing_the_agent_is_not_a_family_booking(lab):
             previous = answer
             assert not call.action
         for text in ("भाई का CBC बुक करो", "bhai ka CBC book karo"):
-            assert "mother and father" in await call.respond(text)
-            assert not call.draft.tests
+            assert "PIN" in await call.respond(text)
+            assert call.draft.tests == {"brother": ("CBC",)}
 
     asyncio.run(run())

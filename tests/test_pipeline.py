@@ -197,7 +197,7 @@ def test_lab_voice_commits_only_after_playout(tmp_path):
             assert sent == ["check", "check"]
             await turn("confirm")
             assert sent == ["check", "check", "apply"]
-            assert "booking हो गई" in spoken[-1]
+            assert "बुकिंग हो गई" in spoken[-1]
         finally:
             await session.aclose()
 

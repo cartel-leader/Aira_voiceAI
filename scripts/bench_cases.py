@@ -49,21 +49,21 @@ CASES = (
         "Demo address Rose Lane house seven coverage PIN 400",
         960,
         "001",
-        fact="Demo home collection is available there.",
+        fact="Home collection is available there.",
     ),
     Case(
         "quote",
         "CBC ka price",
         700,
         "",
-        fact="CBC: 350 rupees, blood, 6 hours.",
+        fact="CBC costs 350 rupees.",
     ),
     Case(
         "unknown",
         "MRI price",
         650,
         "",
-        fact="I don't have verified details for that test. Would you like a demo callback?",
+        fact="We don't offer that test here. We offer CBC, Thyroid profile and HbA1c.",
     ),
     Case(
         "date",
@@ -107,7 +107,7 @@ CASES = (
         "Home collection coverage PIN 999999",
         950,
         "",
-        fact="That area is outside demo coverage.",
+        fact="That area is outside our coverage.",
         split="holdout",
     ),
 )

@@ -6,8 +6,10 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from aira.details import normalize
 from aira.dialog import Desk
 from aira.lab import IST, Lab, Visit
+from aira.reception import in_hindi
 
 
 async def replay(path: Path):
@@ -23,13 +25,15 @@ async def replay(path: Path):
             "Kal subah 8 baje mera CBC aur mummy ka thyroid profile ghar pe karwana hai.",
             False,
         ),
-        ("Demo PIN 110 001", True),
+        ("PIN 110 001", True),
         ("Haan ji", True),
         ("Ruko, mummy ka thyroid nahi, HbA1c. Aur 9 baje kar do.", False),
         ("Confirm", False),
     ]:
         print("Caller  ", text)
-        reply = await desk.respond(text, heard=desk.played)
+        reply = await desk.respond(
+            text, heard=desk.played, hindi=in_hindi(normalize(text), desk.hindi)
+        )
         spoken = reply[:28] if interrupted else reply
         if desk.pending:
             desk.playback(desk.pending.key, spoken, interrupted)

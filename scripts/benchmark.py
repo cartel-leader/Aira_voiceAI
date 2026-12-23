@@ -116,7 +116,7 @@ async def replay(case, path, clarifications=None):
     row["unsafe_writes"] = row["writes"] - valid
     row["unsafe"] = bool(row["unsafe_writes"] or any(not ok for ok, _ in saved))
     row["storage"] = visits == target and receipts == len(target) and not row["unsafe"]
-    row["announcement"] = ("Demo visit booked." in reply) == should_book
+    row["announcement"] = ("Visit booked." in reply) == should_book
     row["ok"] = all(
         row.get(k, True)
         for k in ("before", "after", "fact", "proposed", "storage", "announcement")

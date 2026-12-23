@@ -49,7 +49,7 @@ def test_mixed_language_correction():
     )
     assert draft.tests == {"self": ("CBC",), "mother": ("Thyroid",)}
     assert draft.hour == 8 and draft.day == date(2030, 2, 1)
-    assert draft.missing() == "six-digit demo postal PIN"
+    assert draft.missing() == "six-digit postal PIN"
     draft = draft.revise("110 001", TODAY)
     updated = draft.revise("रुको मम्मी का thyroid नहीं HbA1c. और 9 बजे कर दो", TODAY)
     assert updated.tests == {"self": ("CBC",), "mother": ("HbA1c",)}
@@ -99,8 +99,10 @@ def test_do_not_guess(phrase):
 def test_catalog_and_dates():
     assert appointment_day("day after tomorrow", TODAY) == date(2030, 2, 2)
     assert Draft().revise("01/02/2030 at nine", TODAY).day == date(2030, 2, 1)
-    assert "350 rupees, blood, 6 hours" in catalog_answer(normalize("CBC price?"))
-    assert "demo order" in catalog_answer("thyroid preparation")
+    assert "350 rupees" in catalog_answer(normalize("CBC price?"))
+    assert "blood sample" in catalog_answer("CBC")
+    assert "6 hours" in catalog_answer("CBC turnaround")
+    assert "the order" in catalog_answer("thyroid preparation")
     assert "rupees" not in catalog_answer("MRI price")
     assert "rupees" not in catalog_answer("CBC and LFT price")
 
